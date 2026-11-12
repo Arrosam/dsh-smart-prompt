@@ -1,6 +1,7 @@
 /**
- * Next-step suggestions: short prompts the user could send the agent next, read from the latest
- * turns of the conversation. Offered while the composer is empty, in every mode.
+ * Next-step suggestions: predictions of the message the user is most likely to type next, read
+ * from the latest turns of the conversation and written in the user's voice. Offered while the
+ * composer is empty, in every mode.
  *
  * One model call per request, with no tools: the latest turns and the workspace knowledge are the
  * whole context. Suggestions belong to one point of the conversation (its {@link conversationKey}):
@@ -40,8 +41,10 @@ const SPEAKER: TurnLabels = Object.freeze({ user: 'USER: ', assistant: 'AGENT: '
 const FRAME = Object.freeze({
   conversation: { tag: 'recent_conversation', description: 'The latest turns of the user\'s conversation with their agent, oldest first.' },
   avoid: 'already_suggested',
-  ask: (count: number): string => 'Suggest ' + String(count) + ' next prompts the user could send the agent, '
-    + 'written in the language of the USER\'s latest message.',
+  // A prediction of the user's own next message (user decision), not a recommended next task: asked
+  // for "next steps", the model proposed work for the agent rather than what the user would say.
+  ask: (count: number): string => 'Predict the ' + String(count) + ' messages the USER is most likely to type next, most likely first, '
+    + 'in their own voice and in the language of the USER\'s latest message.',
 })
 
 /** Host-side failure copy (the client shows its own text per code). */

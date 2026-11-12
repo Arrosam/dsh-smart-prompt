@@ -1,6 +1,7 @@
 /**
- * Next-step suggestions: short prompts the user could send the agent next, read from the latest
- * turns of the conversation. Offered while the composer is empty, in every mode.
+ * Next-step suggestions: predictions of the message the user is most likely to type next, read
+ * from the latest turns of the conversation and written in the user's voice. Offered while the
+ * composer is empty, in every mode.
  *
  * One model call per request, with no tools: the latest turns and the workspace knowledge are the
  * whole context. Suggestions belong to one point of the conversation (its {@link conversationKey}):

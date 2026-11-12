@@ -1234,3 +1234,85 @@ slideTest('SL-82 [State capsule] after a refine the Revert | Retry capsule has n
     assertWrites(form, [], 'capsule')
   })
 })
+
+// ================================================================ regressions: a slide that ends away from the star
+
+/**
+ * The regression cases run with their own deadline: on broken code a stuck bar can leave a case
+ * waiting forever (and growing), which once ran the test process out of memory.
+ */
+function regressionTest(name, fn) {
+  test(name, { ...T, timeout: 10_000 }, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    clock = t.mock.timers
+    try { await fn(t) } finally { clock = null }
+  })
+}
+
+const slideBar = (live) => byClass(live.renderer.root, CLS.bar)[0]
+
+/** A release the capsule never sees: only the window's listeners get it (capture lost). */
+async function windowUp(live, env, dx, dy = 0) {
+  await act(() => { env.dispatch('pointerup', pointerEvent(live, 'pointerup', live.at.x + dx, live.at.y + dy, { button: 0, buttons: 0 })) })
+  await settle()
+}
+
+regressionTest('SL-90 [bug] released away from the bar, with only the window seeing it: closes and saves the mode under the release', async () => {
+  const { live, env, form } = await starOn('standard')
+  await holdOpen(live)
+  await move(live, SLIDE.segmentPx)
+  assert.ok(slideBar(live) !== undefined, 'open')
+  // Released far above the bar: the capsule no longer holds the pointer, so only the window hears it.
+  await windowUp(live, env, SLIDE.segmentPx, -400)
+  assert.equal(slideBar(live), undefined, 'the bar closes (it used to stay open, stuck)')
+  assertWrites(form, ['light'], 'the mode under the release is saved')
+})
+
+regressionTest('SL-91 [bug] the user types mid-slide: the release still closes the bar and saves the mode', async () => {
+  const { live, env, form } = await starOn('standard')
+  await holdOpen(live)
+  await move(live, -SLIDE.segmentPx)
+  live.draft = live.draft + ' and more'
+  await live.rerender()
+  // Typing moves focus to the composer, and the capsule loses its pointer capture.
+  await act(() => { live.root().props.onLostPointerCapture?.(pointerEvent(live, 'lostpointercapture', live.at.x - SLIDE.segmentPx, live.at.y)) })
+  assert.equal(slideBar(live), undefined, 'the bar closes when the capsule loses the pointer')
+  await windowUp(live, env, -SLIDE.segmentPx)
+  assertWrites(form, [], 'a lost pointer keeps the mode, like a cancelled one; the late release changes nothing')
+  // And the star works again: a fresh slide saves.
+  await holdOpen(live)
+  await move(live, -SLIDE.segmentPx)
+  await up(live, -SLIDE.segmentPx)
+  assertWrites(form, ['detailed'], 'the next slide works')
+})
+
+regressionTest('SL-92 [bug] the window loses focus mid-slide: the bar closes, the mode stays, the star works again', async () => {
+  const { live, env, form } = await starOn('standard')
+  await holdOpen(live)
+  await move(live, SLIDE.segmentPx)
+  await act(() => { env.dispatch('blur', { type: 'blur' }) })
+  assert.equal(slideBar(live), undefined, 'closed')
+  assertWrites(form, [], 'nothing saved')
+  await holdOpen(live)
+  await move(live, SLIDE.segmentPx)
+  await up(live, SLIDE.segmentPx)
+  assertWrites(form, ['light'], 'the next slide works')
+})
+
+regressionTest('SL-93 one release, one write: the capsule and the window both seeing it save once', async () => {
+  const { live, form } = await starOn('standard')
+  await holdOpen(live)
+  await move(live, SLIDE.segmentPx)
+  // up() delivers to the capsule's handler and then the window's, as a browser bubbles it.
+  await up(live, SLIDE.segmentPx)
+  assertWrites(form, ['light'], 'saved once')
+})
+
+regressionTest('SL-94 window release listeners exist only while the bar is open', async () => {
+  const { live, env } = await starOn('standard')
+  const base = { up: env.count('pointerup'), cancel: env.count('pointercancel'), blur: env.count('blur') }
+  await holdOpen(live)
+  assert.ok(env.count('pointerup') > base.up && env.count('pointercancel') > base.cancel && env.count('blur') > base.blur, 'registered while open')
+  await up(live)
+  assert.deepEqual({ up: env.count('pointerup'), cancel: env.count('pointercancel'), blur: env.count('blur') }, base, 'removed once closed')
+})

@@ -184,3 +184,14 @@ test('NS-10 the request carries no Chinese framing and asks for the language of 
   assert.ok(turn.includes("language of the USER's latest message"), 'the turn names the language to use')
   assert.ok(/language of the user's most recent message/.test(llm.calls[0].system), 'and so does the system prompt')
 })
+
+test('NS-11 the model is asked to predict the user\'s own next message, not to recommend next tasks', async () => {
+  // User decision: suggestions predict what the user is likely to type next, in their voice.
+  const llm = stubLlm([reply('A1', 'A2')])
+  await new NextStepBook().request('s1', context(llm), false, live())
+  const turn = JSON.stringify(llm.calls[0].messages)
+  assert.match(turn, /Predict the 2 messages the USER is most likely to type next, most likely first/)
+  assert.match(turn, /in their own voice/)
+  assert.match(llm.calls[0].system, /predict the message the user is most likely to type next/i)
+  assert.match(llm.calls[0].system, /not recommending what they ought to do/)
+})

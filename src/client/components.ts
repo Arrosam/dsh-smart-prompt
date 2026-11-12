@@ -360,8 +360,9 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
     className: 'dip-root',
     'data-busy': busy ? 'true' : 'false',
     'data-mode': modeState.mode,
-    // Absent with a draft: no rays.
-    'data-suggest': suggestMode ? (suggestOpen ? 'open' : 'ready') : undefined,
+    // Absent with a draft, and while disabled (no reply yet, agent replying): a disabled star stays
+    // plain and low-key, the rays appearing only once a click would work (user decision).
+    'data-suggest': suggestMode && !isDisabled ? (suggestOpen ? 'open' : 'ready') : undefined,
     // A draft the star can act on: its rim turns blue, so it reads as active in its other role
     // (refine rather than next-step suggestions; user decision). Not while it is disabled.
     'data-armed': !suggestMode && !isDisabled ? 'true' : undefined,

@@ -166,8 +166,10 @@ test('NC-2 disabled before the first reply and while the agent replies', async (
   const blank = await mountBoth(env, composer('nc2a', { running: false, blank: true }))
   assert.equal(blank.star().props.disabled, true)
   assert.equal(blank.star().props.title, 'suggestWaitTitle')
+  assert.equal(blank.root().props['data-suggest'], undefined, 'no rays on a disabled star (user decision)')
   const running = await mountBoth(env, composer('nc2b', { running: true, blank: false }))
   assert.equal(running.star().props.disabled, true)
+  assert.equal(running.root().props['data-suggest'], undefined, 'no rays while the agent replies')
 })
 
 test('NC-3 star opens and fetches; the panel Stardea button appends a row; a pick fills the composer and closes it', async () => {

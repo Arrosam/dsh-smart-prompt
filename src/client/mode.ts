@@ -61,6 +61,13 @@ const MAIN_BUTTON = 0
 /** `KeyboardEvent.key` that closes the open bar without changing the mode. */
 const CANCEL_KEY = 'Escape'
 
+/**
+ * Window events that end an open slide wherever the pointer is. The capsule's own handlers miss a
+ * release outside it once its pointer capture is gone (a release outside the window, focus moving
+ * to the composer when the user types), and the bar then stayed open with nothing to close it.
+ */
+const WINDOW_EVENT = Object.freeze({ up: 'pointerup', cancel: 'pointercancel', blur: 'blur' })
+
 /** `ConfigFormSnapshot.status` of an entry form that holds an accepted value. */
 const FORM_READY = 'ready'
 
@@ -260,6 +267,7 @@ export interface ModeSlide {
     readonly onPointerLeave: (event: React.PointerEvent<HTMLElement>) => void
     readonly onPointerUp: (event: React.PointerEvent<HTMLElement>) => void
     readonly onPointerCancel: (event: React.PointerEvent<HTMLElement>) => void
+    readonly onLostPointerCapture: (event: React.PointerEvent<HTMLElement>) => void
     readonly onContextMenu: (event: React.MouseEvent<HTMLElement>) => void
   }
   /**
@@ -316,9 +324,32 @@ export function useModeSlide(): ModeSlide {
       capture(current.element, current.pointerId)
       setBar({ start: current.start, selected: slideMode(current.start, travel.current), ...placeBar(current.start, current.x, current.starTop) })
     }
-    const ownPointer = (event: React.PointerEvent<HTMLElement>): Press | null => {
+    const ownPointer = (event: Pick<PointerEvent, 'pointerId'>): Press | null => {
       const current = press.current
       return current !== null && event.pointerId === current.pointerId ? current : null
+    }
+    /** End the press: the bar closes and the mode stays (Esc, a cancelled or lost pointer). */
+    const abandon = (): void => {
+      press.current = null
+      close()
+    }
+    /**
+     * Letting go of the press: on the capsule, or anywhere in the window while the bar is open
+     * (see {@link WINDOW_EVENT}). Selects the mode under the release point. Runs once per press:
+     * the first of the two deliveries clears it.
+     */
+    const release = (event: Pick<PointerEvent, 'pointerId' | 'clientX' | 'clientY'>): void => {
+      const current = ownPointer(event)
+      if (current === null) return
+      press.current = null
+      const wasOpen = opened.current
+      close()
+      const dx = event.clientX - current.x
+      // A quick slide can end before any move opened the bar: the release still selects.
+      if (!wasOpen && !(state.switchable && isSlide(dx, event.clientY - current.y))) return
+      swallow.current = true
+      const selected = slideMode(current.start, dx)
+      if (selected !== current.start) selectMode(selected)
     }
     return {
       handlers: {
@@ -352,23 +383,18 @@ export function useModeSlide(): ModeSlide {
           const current = ownPointer(event)
           if (current !== null && state.switchable) capture(current.element, current.pointerId)
         },
-        onPointerUp: (event: React.PointerEvent<HTMLElement>): void => {
-          const current = ownPointer(event)
-          if (current === null) return
-          press.current = null
-          const wasOpen = opened.current
-          close()
-          const dx = event.clientX - current.x
-          // A quick slide can end before any move opened the bar: the release still selects.
-          if (!wasOpen && !(state.switchable && isSlide(dx, event.clientY - current.y))) return
-          swallow.current = true
-          const selected = slideMode(current.start, dx)
-          if (selected !== current.start) selectMode(selected)
-        },
+        onPointerUp: (event: React.PointerEvent<HTMLElement>): void => { release(event) },
         onPointerCancel: (event: React.PointerEvent<HTMLElement>): void => {
           if (ownPointer(event) === null) return
-          press.current = null
-          close()
+          abandon()
+        },
+        // The capsule lost the pointer while the bar was open (the window lost focus, the press
+        // ended outside the window): no release will reach the capsule, so the slide ends here,
+        // keeping the mode, as a cancelled pointer does. A release that arrives later through the
+        // window then finds no press and changes nothing.
+        onLostPointerCapture: (event: React.PointerEvent<HTMLElement>): void => {
+          if (ownPointer(event) === null || !opened.current) return
+          abandon()
         },
         // A long press would otherwise open the browser's context menu (or the touch callout).
         onContextMenu: (event: React.MouseEvent<HTMLElement>): void => {
@@ -382,9 +408,17 @@ export function useModeSlide(): ModeSlide {
       },
       /** Escape: close the bar, keep the mode; the release that follows does nothing. */
       cancel: (): void => {
-        press.current = null
         swallow.current = true
-        close()
+        abandon()
+      },
+      release,
+      /** A pointer cancelled anywhere in the window: the slide ends, the mode stays. */
+      cancelPointer: (event: Pick<PointerEvent, 'pointerId'>): void => {
+        if (ownPointer(event) !== null) abandon()
+      },
+      /** The window lost focus mid-slide (switching apps or windows): end it, keep the mode. */
+      blur: (): void => {
+        if (press.current !== null) abandon()
       },
       stopHold,
     }
@@ -400,8 +434,22 @@ export function useModeSlide(): ModeSlide {
       event.stopPropagation()
       fixed.cancel()
     }
+    // While the bar is open, the slide ends however the pointer is let go, wherever it is: the
+    // capsule's own handlers miss a release it no longer holds the capture for (see WINDOW_EVENT).
+    // Capture phase, so a release over an element that stops propagation still counts.
+    const onUp = (event: PointerEvent): void => { fixed.release(event) }
+    const onCancel = (event: PointerEvent): void => { fixed.cancelPointer(event) }
+    const onBlur = (): void => { fixed.blur() }
     window.addEventListener('keydown', onKeyDown, true)
-    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+    window.addEventListener(WINDOW_EVENT.up, onUp, true)
+    window.addEventListener(WINDOW_EVENT.cancel, onCancel, true)
+    window.addEventListener(WINDOW_EVENT.blur, onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener(WINDOW_EVENT.up, onUp, true)
+      window.removeEventListener(WINDOW_EVENT.cancel, onCancel, true)
+      window.removeEventListener(WINDOW_EVENT.blur, onBlur)
+    }
   }, [isOpen, fixed])
   React.useEffect(() => fixed.stopHold, [fixed])
 

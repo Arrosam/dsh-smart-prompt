@@ -77,10 +77,10 @@ Not sure how to answer a question? Click the **Stardea** button next to it. Star
 
 ### Next-step suggestions
 
-Not sure what to ask next? With the composer empty, the **✦** button suggests your next prompt, in any mode.
+With the composer empty, the **✦** button predicts the message you're most likely to type next, in any mode, so you can pick it instead of typing it.
 
 - **When it's ready:** once the agent has finished a reply and the composer is empty, four small rays appear around the button's icon. The button waits while the agent is still replying, and in a new session until its first reply.
-- **Open:** click the button. A **What to ask next** panel opens just above the composer with **2 suggestions** as cards, each one short sentence. They're read from the latest turns of the conversation and the workspace notes in `SMART-PROMPT.md`, and written in the language of your latest message. The panel is part of the composer, so it pushes the messages up rather than covering them. While it's open, the button's icon fades and its rays close into an **×**.
+- **Open:** click the button. A **What to ask next** panel opens just above the composer with **2 suggestions** as cards, the likeliest first. They're your probable reaction to the agent's last reply, written the way you write: an answer if it asked you something, a check or a change if it finished something. They're read from the latest turns of the conversation and the workspace notes in `SMART-PROMPT.md`, and written in the language of your latest message. The panel is part of the composer, so it pushes the messages up rather than covering them. While it's open, the button's icon fades and its rays close into an **×**.
 - **Pick one:** click a card. Its sentence goes into the composer, ready to edit or send, and the panel closes.
 - **More:** click **✦ 2 more** at the bottom of the panel. Two new suggestions are added as a new row, each different from the earlier ones.
 - **Close:** click the button (now an ×) or the panel's ×. Typing in the composer closes it too. The suggestions are kept: click the button again with the composer empty and the same ones come back, with no new model call.
