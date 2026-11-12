@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.2.2
+
+- **Next-step suggestions follow your language**: suggestions are now written in the language of your most recent message. They used to come back in Chinese whatever language the conversation was in, because the conversation was handed to the model with Chinese speaker labels. Suggestions now label the turns `USER:` and `AGENT:`, and `prompts/next-steps.md` says which language to use. Prompt rewriting is unchanged.
+- **The suggestions panel is part of the composer**: **What to ask next** now sits just above the composer and pushes the messages up, instead of floating over them. When you're at the end of the conversation, the last message stays in view.
+- **More comes from the panel**: a **✦ 2 more** button at the bottom of the panel adds two new suggestions. Clicking the composer button while the panel is open now closes it instead.
+- **Picking closes the panel**: the suggestion goes into the composer and the panel closes. The suggestions are kept for the next click.
+- **The button shows what it will do**: with the composer empty, four small Stardea rays appear around the button's icon. While the panel is open the icon fades and the rays close into an ×. With a draft it can rewrite, the button's rim turns blue, to show it's still active, now for rewriting. The Stardea icon and corner mode badge from 1.2.1 are gone.
+- **Fixed: suggestions could get stuck**: with **Suggest next steps automatically** on, suggestions that arrived after you had started typing opened over your draft and stayed open. They now open only for an empty composer, and typing always closes the panel.
+
 ## 1.2.1
 
 - **Next-step suggestions**: with the composer empty, in any mode, the star becomes the Stardea button, with the active mode's icon as a badge in its corner (a mode slide still works and only changes the badge). A click opens a panel above the composer with **2 suggestions** for what to ask the agent next, as cards side by side, read from the latest turns and the workspace knowledge file. Picking a card puts its sentence in the composer and keeps the panel open. Clicking the star again with the panel open adds 2 more as a new row. Closing the panel keeps the suggestions, and the next click shows them again without a new model call. Typing closes the panel, and the badge zooms back into the star's middle. The button waits until the agent has finished a reply.
