@@ -14,8 +14,8 @@ import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboard
 import { cancelRefine, runImprove } from './refine.js'
 import { MODE_COPY } from './settings.js'
 import { clear, storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
-import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, pickSuggestion } from './suggest.js'
-import { SUGGEST_COLUMNS } from './styles.js'
+import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, pickSuggestion, requestMoreSuggestions } from './suggest.js'
+import { SUGGEST_COLUMNS, SUGGEST_RAYS } from './styles.js'
 
 /** Localized copy lookup bound to the plugin namespace. */
 export type TFn = (key: string) => string
@@ -192,6 +192,21 @@ function readAttachmentIds(props: SeatProps): readonly string[] {
   return Array.isArray(value) ? value as readonly string[] : NO_ATTACHMENTS
 }
 
+/**
+ * The Stardea rays the star wears on an empty composer, one arm per corner (styles.ts shows a short
+ * dash of each as a ray, or a long one as an arm of the X while the suggestions are open).
+ */
+function SuggestRays(): React.ReactElement {
+  const { centre, tips, strokeWidth } = SUGGEST_RAYS
+  return React.createElement('svg', { className: 'dip-rays', viewBox: '0 0 16 16', 'aria-hidden': 'true', focusable: 'false' },
+    ...tips.map(([x, y], index) => React.createElement('path', {
+      key: index,
+      className: 'dip-ray',
+      d: 'M' + String(centre) + ' ' + String(centre) + 'L' + String(x) + ' ' + String(y),
+      fill: 'none', stroke: 'currentColor', strokeWidth: String(strokeWidth), strokeLinecap: 'round',
+    })))
+}
+
 /** What the session's agent is doing, as far as next-step suggestions care. */
 interface AgentActivity {
   /** The agent is replying now: there is no finished reply to suggest from yet. */
@@ -226,11 +241,10 @@ export function useSessionState(sessionId: string | undefined): number {
  * busy cancels. Disabled on a slash command with no body. While the composer
  * still holds the refined text it renders as the Revert | Retry capsule instead.
  *
- * On an empty composer it turns into the next-step suggestion star (user decision): the Stardea
- * glyph takes the middle and the mode glyph shrinks into the top-right corner, so a mode slide
- * still works and only changes that corner. A click opens the suggestions (suggest.ts). Typing
- * slides the Stardea glyph out and zooms the mode glyph back into the middle. Disabled until the
- * agent has finished a reply to suggest from.
+ * On an empty composer a click opens the next-step suggestions instead (suggest.ts), and a click
+ * while they are open closes them. The mode glyph then wears the Stardea rays, and while the
+ * suggestions are open it fades out and the rays close into an X (user decision). Disabled on an
+ * empty composer until the agent has finished a reply.
  */
 export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const t = props.t
@@ -249,10 +263,9 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const state = sessionId !== undefined ? storeFor(sessionId) : null
   const busy = state !== null && state.phase === 'busy'
   const activity = readActivity(props)
-  // An empty composer (attachments do not count: a suggestion only fills in the text).
-  const suggestFace = !busy && draft.trim() === ''
-  const suggesting = state !== null && state.suggest.generating
-  const [pops, setPops] = React.useState(0)
+  // An empty composer (attachments do not count: a suggestion only fills in the text): a click
+  // works the next-step suggestions rather than a refine.
+  const suggestMode = !busy && draft.trim() === ''
   const actions = props.inputActions !== undefined ? props.inputActions : (state !== null ? state.actions : null)
 
   // Keep the store's composer faces fresh so Revert/Retry can write the draft and every
@@ -273,15 +286,16 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
       return
     }
     if (draft.trim() === '') {
-      setPops((count: number) => count + 1)
       clickSuggest(sessionId, t)
       return
     }
     runImprove(sessionId, draft, actions, t)
   }, [sessionId, actions, draft, t, slide.endsSlide])
 
-  // The suggestions belong to an empty composer: typing (or sending) closes them.
-  React.useEffect(() => { if (sessionId !== undefined) closeOnEdit(sessionId, draft) }, [sessionId, draft])
+  // The suggestions belong to an empty composer: typing (or sending) closes them. Rechecked when the
+  // popover opens too: a reply that lands after the user started typing must not leave it open.
+  const suggestOpen = state !== null && state.suggest.open
+  React.useEffect(() => { if (sessionId !== undefined) closeOnEdit(sessionId, draft) }, [sessionId, draft, suggestOpen])
 
   // Auto-suggest: whenever the session shows (it returns) and whenever the agent finishes a reply,
   // fetch that reply's suggestions; the host made them already, or makes them once.
@@ -290,21 +304,20 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const auto = modeState.autoSuggest && !activity.blank
   React.useEffect(() => {
     if (sessionId === undefined || !auto || activity.running) return
-    void autoSuggest(sessionId, draftNow.current, t)
+    void autoSuggest(sessionId, () => draftNow.current, t)
   }, [sessionId, auto, activity.running, t])
   // A message was sent and the agent is replying: the suggestions belong to the reply before it.
   React.useEffect(() => { if (sessionId !== undefined && activity.running) dismissSuggest(sessionId) }, [sessionId, activity.running])
 
   const noReplyYet = activity.blank || activity.running
-  const suggestOpen = state !== null && state.suggest.open
   const action = busy
     ? t('buttonTitleBusy')
-    : suggestFace
-      ? noReplyYet ? t('suggestWaitTitle') : suggestOpen ? t('suggestMoreTitle') : t('suggestTitle')
+    : suggestMode
+      ? noReplyYet ? t('suggestWaitTitle') : suggestOpen ? t('suggestCloseTitle') : t('suggestTitle')
       : commandOnly ? t('commandOnlyTitle') : split.command !== '' ? t('buttonTitleCommand') : t('buttonTitle')
   const title = modeState.switchable ? action + '\n' + t('starDragHint') : action
 
-  const isDisabled = !busy && (suggestFace ? actions === null || noReplyYet : blocked || actions === null)
+  const isDisabled = !busy && (suggestMode ? actions === null || noReplyYet : blocked || actions === null)
 
   // Refined = the composer still holds exactly the text we wrote. Editing or sending
   // the draft changes it, which returns the chip to the star with no extra bookkeeping.
@@ -347,8 +360,11 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
     className: 'dip-root',
     'data-busy': busy ? 'true' : 'false',
     'data-mode': modeState.mode,
-    'data-face': suggestFace ? 'suggest' : 'refine',
-    'data-suggesting': suggesting ? 'true' : 'false',
+    // Absent with a draft: no rays.
+    'data-suggest': suggestMode ? (suggestOpen ? 'open' : 'ready') : undefined,
+    // A draft the star can act on: its rim turns blue, so it reads as active in its other role
+    // (refine rather than next-step suggestions; user decision). Not while it is disabled.
+    'data-armed': !suggestMode && !isDisabled ? 'true' : undefined,
     ...slide.handlers,
   },
   React.createElement('button', {
@@ -356,16 +372,14 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
     className: 'dip-btn',
     onMouseDown: keepComposerFocus,
     disabled: isDisabled,
-    'aria-label': suggestFace ? t('suggestAria') : t('buttonAria'),
-    'aria-expanded': suggestFace ? suggestOpen : undefined,
+    'aria-label': suggestMode ? t('suggestAria') : t('buttonAria'),
+    'aria-expanded': suggestMode ? suggestOpen : undefined,
     'data-mode': modeState.mode,
     title,
     onClick,
   },
-  // Both glyphs stay mounted, so the swap between the faces is one CSS transition (styles.ts).
-  React.createElement('span', { className: 'dip-face' },
-    ModeIcon('dip-icon', modeState.mode),
-    React.createElement('span', { className: 'dip-face-stardea', 'aria-hidden': 'true' }, StardeaGlyph(pops))),
+  ModeIcon('dip-icon', modeState.mode),
+  SuggestRays(),
   ),
   slide.bar !== null ? SlideBar({ view: slide.bar, t }) : null,
   )
@@ -459,25 +473,48 @@ export function OnboardingWindow(props: { t: TFn }): React.ReactElement | null {
 }
 
 /**
- * The next-step suggestions popover: floats over the composer card, above the star, spanning its
- * width (user mock-up), so it takes no composer space. Suggestions are cards, two per row; each
- * click on the star for more adds a row below. A card writes its sentence into the composer and
- * the popover stays open, so another can replace it. Closing keeps the suggestions for the next click.
+ * The Stardea button at the foot of the suggestions panel: the only control that asks for more
+ * (user decision). Its glyph pops on every click and turns while the new row is on its way.
  */
-export function SuggestPopover(props: { sessionId?: string; t: TFn; useInput?: SeatProps['useInput'] }): React.ReactElement | null {
+function MoreSuggestionsButton(props: { busy: boolean; t: TFn; onClick: () => void }): React.ReactElement {
+  const { busy, t } = props
+  const [pops, setPops] = React.useState(0)
+  return React.createElement('button', {
+    type: 'button',
+    className: 'dip-stardea dip-suggest-more',
+    'aria-label': t('suggestMoreTitle'),
+    title: t('suggestMoreTitle'),
+    'data-busy': busy ? 'true' : 'false',
+    disabled: busy,
+    onMouseDown: keepComposerFocus,
+    onClick: () => { setPops((count: number) => count + 1); props.onClick() },
+  },
+  StardeaGlyph(pops),
+  React.createElement('span', { className: 'dip-stardea-label' }, t('suggestMore')),
+  )
+}
+
+/**
+ * The next-step suggestions panel, in the composer above its card (the dock slot), spanning its
+ * width, so it pushes the transcript up rather than covering it. Suggestions are cards, two per
+ * row; the Stardea button at its foot adds a row below. A card writes its sentence into the
+ * composer and closes the panel. Closing keeps the suggestions.
+ */
+export function SuggestPopover(props: { sessionId?: string; t: TFn }): React.ReactElement | null {
   const { sessionId, t } = props
   useSessionState(sessionId)
-  // The composer's text marks the card just picked; empty on hosts without the input hook.
-  const draft = readDraft({ useInput: props.useInput, t })
   const titleId = React.useId()
   if (sessionId === undefined) return null
   const state = storeFor(sessionId)
   const suggest = state.suggest
   if (!suggest.open) return null
   const loading = suggest.generating
-  const footer = suggest.error !== null
-    ? React.createElement('p', { className: 'dip-suggest-foot', 'data-kind': 'error', role: 'alert' }, suggest.error)
-    : React.createElement('p', { className: 'dip-suggest-foot', role: 'status' }, loading ? t('suggestLoading') : t('suggestMoreHint'))
+  const note = suggest.error !== null
+    ? React.createElement('p', { className: 'dip-suggest-note', 'data-kind': 'error', role: 'alert' }, suggest.error)
+    : React.createElement('p', { className: 'dip-suggest-note', role: 'status' }, loading ? t('suggestLoading') : t('suggestMoreHint'))
+  const footer = React.createElement('div', { className: 'dip-suggest-foot' },
+    note,
+    React.createElement(MoreSuggestionsButton, { busy: suggest.controller !== null, t, onClick: () => { requestMoreSuggestions(sessionId, t) } }))
   return React.createElement('div', { className: 'dip-suggest', role: 'dialog', 'aria-labelledby': titleId, 'aria-busy': loading, onClick: keepInOverlay },
     React.createElement('div', { className: 'dip-suggest-head' },
       React.createElement('p', { id: titleId, className: 'dip-suggest-title' }, t('suggestTitleHead')),
@@ -489,8 +526,7 @@ export function SuggestPopover(props: { sessionId?: string; t: TFn; useInput?: S
       ...suggest.suggestions.map((text) => React.createElement('li', { key: text },
         React.createElement('button', {
           type: 'button', className: 'dip-suggest-item', onMouseDown: keepComposerFocus,
-          'aria-pressed': draft.trim() === text,
-          onClick: () => { pickSuggestion(text, state.actions) },
+          onClick: () => { pickSuggestion(sessionId, text, state.actions) },
         }, text))),
       // The row on its way: placeholder cards where it will land.
       ...(loading ? Array.from({ length: SUGGEST_COLUMNS }, (_unused, index) => React.createElement('li', { key: 'loading-' + String(index), 'aria-hidden': 'true' },

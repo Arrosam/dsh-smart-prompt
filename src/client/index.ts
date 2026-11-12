@@ -3,8 +3,10 @@
  *
  * Slot entries:
  * - `conversation.input.right` — the sparkle button in the composer tool row.
- * - `conversation.input.overlay` — the floating "improved · certificate" bubble, the next-step
- *   suggestions popover (empty composer), and the
+ * - `conversation.input.dock` — the next-step suggestions panel (empty composer), in the composer
+ *   itself above its card, like the host's message queue: it takes layout space, so the transcript
+ *   is pushed up rather than covered.
+ * - `conversation.input.overlay` — the floating "improved · certificate" bubble, and the
  *   first-use window that explains the star's mode slide. The host pins this slot's anchor at
  *   zero height to the top edge of the composer card, so neither takes layout space (the
  *   `conversation.input.dock` row the bubble used to sit in did).
@@ -105,6 +107,7 @@ const UI_SESSION_SERVICE = 'uiSession'
 const SLOT = Object.freeze({
   button: 'conversation.input.right',
   bar: 'conversation.input.overlay',
+  dock: 'conversation.input.dock',
   composer: 'conversation.composer',
   settings: 'plugins.bundle.config',
 })
@@ -283,12 +286,13 @@ export function apply(ctx: ClientContext): void {
     } as never),
     'status bar', 'status bar')
 
-  // Floating above the star, like the first-use window: the next-step suggestions.
-  registerComposerEntry(ctx, SLOT.bar, SUGGEST_ENTRY_ID,
+  // In the composer, above its card: the next-step suggestions. A dock entry rather than an overlay
+  // (user decision): the panel must push the messages up, not cover them. The chat view follows the
+  // composer seat's height, so a reader at the end of the messages stays there as it opens.
+  registerComposerEntry(ctx, SLOT.dock, SUGGEST_ENTRY_ID,
     (sessionId) => ({ sessionId }),
     (slotProps) => React.createElement(SuggestPopover, {
       sessionId: slotProps !== undefined && typeof slotProps.sessionId === 'string' ? slotProps.sessionId : undefined,
-      useInput: slotProps !== undefined && typeof slotProps.useInput === 'function' ? slotProps.useInput : undefined,
       t,
     } as never),
     'next-step suggestions', 'next-step suggestions')

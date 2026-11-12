@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto'
 import type { ResolvedConfig } from './config.js'
-import { collectTurns, formatTurns, speakerOf, textOf, type HistoryTurn } from './history.js'
+import { collectTurns, formatTurns, speakerOf, textOf, type HistoryTurn, type TurnLabels } from './history.js'
 import { callModel, userMessage, type LlmFace, type Route } from './llm-call.js'
 import { ERR, failureOf, refuse, type ImproveErr } from './orchestrate.js'
 import { escapeClosingTag, nextStepsPrompt, referenceBlock } from './prompts.js'
@@ -29,11 +29,19 @@ const MAX_SESSIONS = 50
 const BLOCK_RE = /<suggestions>([\s\S]*?)<\/suggestions>/gi
 const ITEM_RE = /<suggestion>([\s\S]*?)<\/suggestion>/gi
 
+/**
+ * Speaker labels of the conversation the model reads. Neutral role names, not the refinement's
+ * Chinese labels: the model took the language of those labels for the user's and wrote every
+ * suggestion in Chinese whatever the conversation's language (user report).
+ */
+const SPEAKER: TurnLabels = Object.freeze({ user: 'USER: ', assistant: 'AGENT: ' })
+
 /** Frames of the request's user turn. */
 const FRAME = Object.freeze({
   conversation: { tag: 'recent_conversation', description: 'The latest turns of the user\'s conversation with their agent, oldest first.' },
   avoid: 'already_suggested',
-  ask: (count: number): string => 'Suggest ' + String(count) + ' next prompts the user could send the agent.',
+  ask: (count: number): string => 'Suggest ' + String(count) + ' next prompts the user could send the agent, '
+    + 'written in the language of the USER\'s latest message.',
 })
 
 /** Host-side failure copy (the client shows its own text per code). */
@@ -121,7 +129,7 @@ function sameKey(text: string): string {
 async function generate(context: NextStepContext, turns: readonly HistoryTurn[], avoid: readonly string[], signal: AbortSignal): Promise<string[] | ImproveErr> {
   const parts = [
     knowledgeBlock(context.knowledge),
-    referenceBlock(FRAME.conversation.tag, FRAME.conversation.description, 'it', escapeClosingTag(formatTurns(turns))),
+    referenceBlock(FRAME.conversation.tag, FRAME.conversation.description, 'it', escapeClosingTag(formatTurns(turns, SPEAKER))),
     avoid.length > 0 ? '<' + FRAME.avoid + '>\n' + avoid.map((text) => '- ' + escapeClosingTag(text)).join('\n') + '\n</' + FRAME.avoid + '>' : '',
     FRAME.ask(SUGGESTION_COUNT),
   ]

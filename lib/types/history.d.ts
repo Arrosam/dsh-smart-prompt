@@ -37,6 +37,11 @@ export interface SessionsFace {
  * @returns `deriveMessages()` output, or [] when the host or session cannot say.
  */
 export declare function liveMessages(sessions: SessionsFace | undefined, sessionId: string): unknown;
+/** Speaker labels of one rendered turn. */
+export interface TurnLabels {
+    readonly user: string;
+    readonly assistant: string;
+}
 interface LooseMessage {
     role?: unknown;
     content?: unknown;
@@ -86,7 +91,8 @@ export declare function formatHistoryBlock(turns: readonly HistoryTurn[]): strin
  * also framed on its own by next-step suggestions.
  *
  * @param turns - collected turns.
+ * @param labels - the speaker labels; the refinement's by default.
  * @returns the rendered turns, '' for none.
  */
-export declare function formatTurns(turns: readonly HistoryTurn[]): string;
+export declare function formatTurns(turns: readonly HistoryTurn[], labels?: TurnLabels): string;
 export {};

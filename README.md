@@ -75,6 +75,21 @@ Not sure how to answer a question? Click the **Stardea** button next to it. Star
 - None of them fit? Click **Stardea** again. It adds more suggestions below the earlier ones, each different from them, and the earlier ones stay.
 - Each click searches for up to **Stardea search rounds** rounds (default 1; see [Settings](#settings)). With 0 rounds, Stardea only proposes its own ideas. Web search is off by default, and works only when DSH has a web search provider set up.
 
+### Next-step suggestions
+
+Not sure what to ask next? With the composer empty, the **✦** button suggests your next prompt, in any mode.
+
+- **When it's ready:** once the agent has finished a reply and the composer is empty, four small rays appear around the button's icon. The button waits while the agent is still replying, and in a new session until its first reply.
+- **Open:** click the button. A **What to ask next** panel opens just above the composer with **2 suggestions** as cards, each one short sentence. They're read from the latest turns of the conversation and the workspace notes in `SMART-PROMPT.md`, and written in the language of your latest message. The panel is part of the composer, so it pushes the messages up rather than covering them. While it's open, the button's icon fades and its rays close into an **×**.
+- **Pick one:** click a card. Its sentence goes into the composer, ready to edit or send, and the panel closes.
+- **More:** click **✦ 2 more** at the bottom of the panel. Two new suggestions are added as a new row, each different from the earlier ones.
+- **Close:** click the button (now an ×) or the panel's ×. Typing in the composer closes it too. The suggestions are kept: click the button again with the composer empty and the same ones come back, with no new model call.
+- **A new reply starts afresh:** once the agent replies again, the old suggestions are dropped and the next click makes new ones.
+
+#### Suggest automatically
+
+Turn on **Suggest next steps automatically** in [Settings](#settings) and suggestions are made after every agent reply, even while you're looking at another session. When you come back with an empty composer, the panel opens by itself. If you close it, it stays closed until the agent's next reply. This setting is off by default, because it costs one extra model call per agent reply.
+
 ### Token use
 
 When a refine finishes, the note above the composer shows its tokens as `input(cached) - output`. For example, `tokens 1200(3400) - 560` means 1,200 input tokens that missed the cache, 3,400 input tokens read from the cache, and 560 output tokens. The figures cover every model call of the refine, Stardea included. They appear only when the model provider reports token use.
@@ -86,6 +101,7 @@ All model calls of one refine continue a single conversation, so each call start
 - **Nothing important is lost.** Before rewriting, the plugin lists the hard facts in your draft: file paths, identifiers, numbers and versions, URLs, `code`, and @mentions. It then checks that each one survived. If the model dropped one, it gets one more try. If a fact is still missing, it is added back at the end under "Preserved original details".
 - **Nothing is invented.** A vague draft is not padded with made-up requirements. Gaps are asked about instead. In Standard and Detailed modes, a gap still open when asking ends is filled with a guess that is listed under **Guessed details**; in Light mode it is marked `(TBD: …)`.
 - **No runaway length in Light mode.** A Light rewrite may grow to 2× the draft, and always at least 600 characters. A longer result gets one chance to shorten. If it is still too long, it is discarded and your draft is kept. Standard and Detailed modes have no length cap by default (set `standardMaxRatio` to add one).
+- **Next-step suggestions cost one model call** each time new ones are made: on the first click after an agent reply, on each **2 more**, and, with **Suggest next steps automatically** on, after every agent reply. Reopening the panel costs nothing.
 - **Few model calls per click**: the rewrite, one more rewrite per round of follow-up questions (in Light mode only when you answered; in Standard and Detailed modes also after **Skip**), and one repair. Each lookup round adds one call, up to **Session lookup rounds** (default 3). Each Stardea click adds one call, plus up to **Stardea search rounds** more (default 1).
 
 ## Settings
@@ -101,6 +117,7 @@ Open **Settings → Plugins → dsh-smart-prompt** (DSH 0.2 or later).
 | **Stardea ideas per click** | The most new suggestions each [Stardea](#stardea-星念) click adds. 1 to 8, default 4. |
 | **Stardea search rounds** | The most search rounds each Stardea click may use. 0 to 10, default 1. 0 means Stardea only proposes its own ideas. |
 | **Stardea web search** | Lets Stardea search the web with DSH's web search, as well as the conversation. Off by default. Needs **Stardea search rounds** above 0 and a web search provider set up in DSH. |
+| **Suggest next steps automatically** | Makes 2 [next-step suggestions](#next-step-suggestions) after every agent reply, and shows them when you come back to a session with an empty composer. Off by default. One extra model call per reply. |
 
 ## Session context
 
@@ -148,6 +165,7 @@ The rewriting instructions are plain Markdown files in `prompts/`:
 - `attachments.md`: how to use the draft's attachments and earlier images.
 - `session-lookup.md`: when to search the conversation (`{{maxRounds}}` is replaced with the round limit).
 - `stardea.md`: how Stardea proposes answer ideas (`{{maxIdeas}}` is replaced with the number of ideas per click, `{{maxRounds}}` with the search rounds per click).
+- `next-steps.md`: how next-step suggestions are written (`{{count}}` is replaced with the number per request, 2).
 
 To change them, put a file with the same name in `$DSH_HOME/dsh-smart-prompt/prompts/`. Your file is used instead of the built-in one.
 
@@ -160,6 +178,7 @@ These endpoints accept local connections only:
   - `POST /dsh-smart-prompt/api/stardea` with `{ "runId", "questionId" }` returns `{ "ok": true, "ideas": [{ "id", "text", "source": "web" | "conversation" | "proposal" }] }`. Only new ideas are returned.
   - `POST /dsh-smart-prompt/api/answer` with `{ "runId", "answers": [{ "id": "q1", "selected": ["idea text"], "custom": "own words" }] }` returns the same result as `/improve`. Send `"answers": []` to skip every question.
   - `POST /dsh-smart-prompt/api/cancel` with `{ "runId" }` ends the refine as cancelled.
+- `POST /dsh-smart-prompt/api/suggest` with `{ "sessionId": "...", "request": "get" }` returns the next-step suggestions for the conversation's latest reply as `{ "ok": true, "key": "...", "suggestions": ["..."] }`, making 2 only if none exist yet. `"request": "more"` adds 2 new ones. `key` changes when the agent replies again. A session with no finished reply returns `{ "ok": false, "code": "NO_CONTEXT" }`.
 
 ## Build from source
 

@@ -47,7 +47,10 @@ export function liveMessages(sessions: SessionsFace | undefined, sessionId: stri
 const ASSISTANT_TAIL = 600
 
 /** Speaker labels of one rendered turn. */
-const TURN_LABEL = Object.freeze({ user: '用户: ', assistant: '助手结论: ' })
+export interface TurnLabels { readonly user: string; readonly assistant: string }
+
+/** The refinement's speaker labels (unchanged, so its prompts and cached prefixes stay as they were). */
+const TURN_LABEL: TurnLabels = Object.freeze({ user: '用户: ', assistant: '助手结论: ' })
 
 interface LooseContentBlock { type?: unknown; text?: unknown; attachment?: unknown }
 interface LooseMessage {
@@ -183,10 +186,11 @@ export function formatHistoryBlock(turns: readonly HistoryTurn[]): string {
  * also framed on its own by next-step suggestions.
  *
  * @param turns - collected turns.
+ * @param labels - the speaker labels; the refinement's by default.
  * @returns the rendered turns, '' for none.
  */
-export function formatTurns(turns: readonly HistoryTurn[]): string {
+export function formatTurns(turns: readonly HistoryTurn[], labels: TurnLabels = TURN_LABEL): string {
   return turns
-    .map((turn) => TURN_LABEL.user + turn.user + '\n' + TURN_LABEL.assistant + turn.assistant)
+    .map((turn) => labels.user + turn.user + '\n' + labels.assistant + turn.assistant)
     .join('\n\n')
 }

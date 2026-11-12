@@ -172,3 +172,15 @@ test('NS-9 auto-suggest on: a completed turn generates once; the next click find
   assert.deepEqual(shown.suggestions, ['A1', 'A2'])
   assert.equal(llm.calls.length, 1)
 })
+
+test('NS-10 the request carries no Chinese framing and asks for the language of the latest user message', async () => {
+  // Regression: the conversation used the refinement's Chinese speaker labels ('用户: ', '助手结论: '),
+  // and suggestions came back in Chinese for an English conversation.
+  const llm = stubLlm([reply('A1', 'A2')])
+  await new NextStepBook().request('s1', context(llm), false, live())
+  const turn = JSON.stringify(llm.calls[0].messages)
+  assert.ok(!turn.includes('用户') && !turn.includes('助手'), 'no Chinese speaker labels')
+  assert.ok(turn.includes('USER: Add rate limiting') && turn.includes('AGENT: Done'), 'neutral role labels')
+  assert.ok(turn.includes("language of the USER's latest message"), 'the turn names the language to use')
+  assert.ok(/language of the user's most recent message/.test(llm.calls[0].system), 'and so does the system prompt')
+})

@@ -6,9 +6,10 @@
  * - A click on the star with an empty composer opens the popover. It shows the suggestions
  *   already made for this point of the conversation without asking the model again; only when
  *   none exist yet are they requested.
- * - A click while the popover is open asks for two more, added as a new row below the others.
- * - Picking a suggestion writes it into the composer and keeps the popover open, so another can
- *   replace it. Closing the popover keeps the suggestions for the next click.
+ * - A click on the star while the popover is open closes it. Only the Stardea button at the foot
+ *   of the popover asks for more: two, added as a new row below the others.
+ * - Picking a suggestion writes it into the composer and closes the popover (user decision).
+ *   Closing keeps the suggestions for the next click.
  * - With auto-suggest on, suggestions are generated after every agent reply, whether or not the
  *   user is looking, and the popover opens on its own while the composer is empty, unless the
  *   user already closed it for this point.
@@ -79,17 +80,17 @@ function apply(state: SuggestState, key: string, suggestions: readonly string[])
 }
 
 /**
- * The star was clicked with an empty composer. Opens the popover with the suggestions already
- * made; asks for some only when there are none. With the popover open, asks for more.
+ * The star was clicked with an empty composer: it toggles the popover. Opening shows the
+ * suggestions already made, asking for some only when there are none; a click while it is open
+ * closes it (user decision), the suggestions kept.
  *
  * @param sessionId - the session.
  * @param t - localized copy lookup.
  */
 export function clickSuggest(sessionId: string, t: TFn): void {
   const state = storeFor(sessionId).suggest
-  if (state.controller !== null && state.open) return
   if (state.open) {
-    void send(sessionId, SUGGEST_REQUEST.more, t)
+    dismissSuggest(sessionId)
     return
   }
   state.open = true
@@ -98,6 +99,19 @@ export function clickSuggest(sessionId: string, t: TFn): void {
   // The host answers with the made ones at once, or generates them; either way the reply also
   // tells whether the conversation moved on since they were made.
   void send(sessionId, SUGGEST_REQUEST.get, t)
+}
+
+/**
+ * The popover's Stardea button: ask for two more suggestions, added below the others. Ignored
+ * while a request is already on its way.
+ *
+ * @param sessionId - the session.
+ * @param t - localized copy lookup.
+ */
+export function requestMoreSuggestions(sessionId: string, t: TFn): void {
+  const state = storeFor(sessionId).suggest
+  if (!state.open || state.controller !== null) return
+  void send(sessionId, SUGGEST_REQUEST.more, t)
 }
 
 /** Close the popover; the suggestions stay for the next click. */
@@ -114,27 +128,31 @@ export function dismissSuggest(sessionId: string): void {
 }
 
 /**
- * Put one suggestion into the composer. The popover stays open (user decision) and closes on its
- * own once the composer is no longer one of the suggestions (see {@link closeOnEdit}).
+ * Put one suggestion into the composer and close the popover (user decision); the suggestions
+ * are kept, so clearing the composer and clicking the star shows them again.
  *
+ * @param sessionId - the session.
  * @param text - the suggestion.
  * @param actions - the composer face.
  */
-export function pickSuggestion(text: string, actions: InputActionsFace | null): void {
+export function pickSuggestion(sessionId: string, text: string, actions: InputActionsFace | null): void {
   if (actions === null) return
   actions.setDraft(text)
+  dismissSuggest(sessionId)
 }
 
 /**
  * Keep the popover in step with the composer: it belongs to an empty composer, so typing (or
- * sending) closes it, while a draft that is one of the suggestions (just picked) keeps it open.
+ * sending) closes it.
+ * Call it whenever the draft or the popover's open state changes: a popover opened by a reply that
+ * arrived after the user started typing must close too.
  *
  * @param sessionId - the session.
  * @param draft - the composer's current text.
  */
 export function closeOnEdit(sessionId: string, draft: string): void {
   const state = storeFor(sessionId).suggest
-  if (!state.open || draft.trim() === '' || state.suggestions.includes(draft.trim())) return
+  if (!state.open || draft.trim() === '') return
   dismissSuggest(sessionId)
 }
 
@@ -144,17 +162,18 @@ export function closeOnEdit(sessionId: string, draft: string): void {
  * an empty composer, unless the user closed it for this point. Failures stay silent: nobody asked.
  *
  * @param sessionId - the session.
- * @param draft - the composer's current text.
+ * @param draft - reads the composer's text now: the reply can arrive after the user started
+ *   typing, and the popover must not open over their draft then (it left them stuck).
  * @param t - localized copy lookup.
  */
-export async function autoSuggest(sessionId: string, draft: string, t: TFn): Promise<void> {
-  if (draft.trim() !== '') return
+export async function autoSuggest(sessionId: string, draft: () => string, t: TFn): Promise<void> {
+  if (draft().trim() !== '') return
   const state = storeFor(sessionId).suggest
   if (state.controller !== null) return
   await send(sessionId, SUGGEST_REQUEST.get, t)
   const latest = storeFor(sessionId).suggest
   if (!latest.open) latest.error = null
-  if (latest.suggestions.length > 0 && latest.dismissedKey !== latest.key && !latest.open) {
+  if (latest.suggestions.length > 0 && latest.dismissedKey !== latest.key && !latest.open && draft().trim() === '') {
     latest.open = true
     notify(sessionId)
   }
