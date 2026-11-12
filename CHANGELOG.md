@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.2.3
+
+- **Next-step suggestions predict your next message**: the suggestions now guess what you're most likely to type next, in your own voice, instead of proposing next tasks for the agent. If the agent just asked you something, they answer it; if it finished something, they're your likely reaction. The likeliest one comes first. The prompt is in `prompts/next-steps.md`.
+- **Fixed: the mode bar could get stuck open**: when you held the ✦ star and slid to a mode, letting go outside the bar, typing mid-slide, or switching to another window could leave the mode bar open with nothing closing it, and the mode didn't change. A release anywhere in the window now closes the bar and saves the mode under the pointer. If the star loses the pointer (for example when you start typing) or the window loses focus, the bar closes and the mode stays as it was, like pressing Esc.
+- **Quieter button while it can't be used**: with the composer empty, the four Stardea rays only appear when a click would work. While the agent is replying, or before its first reply, the button stays plain.
+
 ## 1.2.2
 
 - **Next-step suggestions follow your language**: suggestions are now written in the language of your most recent message. They used to come back in Chinese whatever language the conversation was in, because the conversation was handed to the model with Chinese speaker labels. Suggestions now label the turns `USER:` and `AGENT:`, and `prompts/next-steps.md` says which language to use. Prompt rewriting is unchanged.
