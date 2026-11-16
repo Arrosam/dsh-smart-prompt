@@ -78,6 +78,13 @@ export declare class NextStepBook {
      * @returns every suggestion for the point, or why there are none (earlier ones are kept).
      */
     request(sessionId: string, context: NextStepContext, more: boolean, signal: AbortSignal): Promise<NextStepsOutcome>;
+    /**
+     * New suggestions for a "more" request. One that arrives while a generation for the same point
+     * is running (the automatic one after an agent reply, or a first click) waits for it and then
+     * makes its own, avoiding what that one made. Joining it instead answered the click with the
+     * running generation's suggestions, so the user saw the automatic ones in place of new ones.
+     */
+    private more;
     /** Abort every generation; the book is unusable afterwards. */
     dispose(): void;
     private run;

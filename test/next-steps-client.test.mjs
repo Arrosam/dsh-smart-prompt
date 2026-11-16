@@ -170,6 +170,13 @@ test('NC-2 disabled before the first reply and while the agent replies', async (
   const running = await mountBoth(env, composer('nc2b', { running: true, blank: false }))
   assert.equal(running.star().props.disabled, true)
   assert.equal(running.root().props['data-suggest'], undefined, 'no rays while the agent replies')
+  // Just sent: the composer is empty and the message accepted, but `running` has not arrived yet.
+  const sending = await mountBoth(env, composer('nc2c', { running: false, blank: false, pendingSubmissions: [{ placement: 'transcript' }] }))
+  assert.equal(sending.star().props.disabled, true, 'inactive straight after a send, before the turn starts')
+  assert.equal(sending.root().props['data-suggest'], undefined, 'no rays flash between send and reply')
+  // A message queued behind a finished reply does not hold the star back.
+  const queued = await mountBoth(env, composer('nc2d', { running: false, blank: false, pendingSubmissions: [{ placement: 'queued' }] }))
+  assert.equal(queued.star().props.disabled, false)
 })
 
 test('NC-3 star opens and fetches; the panel Stardea button appends a row; a pick fills the composer and closes it', async () => {
@@ -342,4 +349,72 @@ test('NC-10 the panel is part of the composer flow: it takes layout space instea
   assert.match(rule, /position:relative/, 'in flow, so the composer grows and the transcript is pushed up')
   assert.doesNotMatch(rule, /position:absolute|position:fixed/, 'never floats over the messages')
   assert.doesNotMatch(rule, /box-shadow/, 'no floating shadow: it reads as part of the composer')
+})
+
+test('NC-11 [bug] a user request is never replaced by an automatic one that answers later', async () => {
+  const env = await boot(fakeForm({ autoSuggest: true }))
+  const host = heldFetch()
+  try {
+    const c = composer('nc11')
+    const ui = await mountBoth(env, c)
+    await flush()
+    assert.equal(host.calls[0].body.request, 'get', 'the automatic request')
+    // The user opens the panel and asks for more while the automatic request is still out.
+    await ui.click()
+    host.calls[1].reply({ ok: true, key: 'k1', suggestions: A })
+    await flush()
+    await ui.clickMore()
+    host.calls[2].reply({ ok: true, key: 'k1', suggestions: [...A, ...B] })
+    await flush()
+    assert.deepEqual(ui.items().map((i) => i.children[0]), [...A, ...B])
+    // The automatic request answers last, with the shorter list.
+    host.calls[0].reply({ ok: true, key: 'k1', suggestions: A })
+    await flush()
+    assert.deepEqual(ui.items().map((i) => i.children[0]), [...A, ...B], 'the user\'s suggestions stay')
+  } finally { host.restore() }
+})
+
+test('NC-12 [bug] after a new reply, the click shows only the new suggestions: the previous round never flashes', async () => {
+  const env = await boot(fakeForm({}))
+  const host = heldFetch()
+  try {
+    const c = composer('nc12')
+    const ui = await mountBoth(env, c)
+    await ui.click()
+    host.calls[0].reply({ ok: true, key: 'k1', suggestions: A })
+    await flush()
+    await ui.click()
+    // The user sends; the agent replies.
+    c.state.session = { running: true, blank: false }
+    await ui.rerender()
+    c.state.session = { running: false, blank: false }
+    await ui.rerender()
+    await ui.click()
+    assert.deepEqual(ui.items(), [], 'the previous round is not shown while the new one is on its way')
+    assert.equal(ui.placeholders().length, 2, 'placeholders instead')
+    host.calls[1].reply({ ok: true, key: 'k2', suggestions: B })
+    await flush()
+    assert.deepEqual(ui.items().map((i) => i.children[0]), B)
+  } finally { host.restore() }
+})
+
+test('NC-13 back from another session: kept suggestions wait for the host before they show', async () => {
+  const env = await boot(fakeForm({}))
+  const host = heldFetch()
+  try {
+    const c = composer('nc13')
+    const first = await mountBoth(env, c)
+    await first.click()
+    host.calls[0].reply({ ok: true, key: 'k1', suggestions: A })
+    await flush()
+    await first.click()
+    await act(async () => { first.button.unmount(); first.popover.unmount() })
+    // The conversation may have moved on while another session showed.
+    const ui = await mountBoth(env, c)
+    await ui.click()
+    assert.deepEqual(ui.items(), [], 'not shown before the host confirms them')
+    host.calls[1].reply({ ok: true, key: 'k2', suggestions: B })
+    await flush()
+    assert.deepEqual(ui.items().map((i) => i.children[0]), B)
+  } finally { host.restore() }
 })

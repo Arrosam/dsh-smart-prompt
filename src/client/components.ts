@@ -14,7 +14,7 @@ import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboard
 import { cancelRefine, runImprove } from './refine.js'
 import { MODE_COPY } from './settings.js'
 import { clear, storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
-import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, pickSuggestion, requestMoreSuggestions } from './suggest.js'
+import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, doubtSuggestions, pickSuggestion, requestMoreSuggestions, retireSuggestions } from './suggest.js'
 import { SUGGEST_COLUMNS, SUGGEST_RAYS } from './styles.js'
 
 /** Localized copy lookup bound to the plugin namespace. */
@@ -209,7 +209,10 @@ function SuggestRays(): React.ReactElement {
 
 /** What the session's agent is doing, as far as next-step suggestions care. */
 interface AgentActivity {
-  /** The agent is replying now: there is no finished reply to suggest from yet. */
+  /**
+   * The agent is replying now, or a message just sent is on its way to it: there is no finished
+   * reply to suggest from yet.
+   */
   readonly running: boolean
   /** Nothing was ever sent in this session. */
   readonly blank: boolean
@@ -218,12 +221,27 @@ interface AgentActivity {
 /** Without the lifecycle hook nothing is known, and the host decides (it refuses an empty session). */
 const ACTIVITY_UNKNOWN: AgentActivity = Object.freeze({ running: false, blank: false })
 
-/** Read the agent's activity from the injected session hook (two primitive selectors, so no new object per read). */
+/** Placement of a pending submission that becomes the next turn (not one queued behind or steering a running turn). */
+const SUBMISSION_IN_TRANSCRIPT = 'transcript'
+
+/**
+ * A sent message the host accepted but whose turn has not been observed yet. The composer clears on
+ * acceptance while `running` arrives later on a separate status stream; without this the star would
+ * show the empty-composer (suggest) state for that gap after every send (user bug report).
+ */
+function hasSubmissionInFlight(state: unknown): boolean {
+  const pending = (state as { pendingSubmissions?: unknown } | null)?.pendingSubmissions
+  return Array.isArray(pending) && pending.some((item: unknown) =>
+    (item as { placement?: unknown } | null)?.placement === SUBMISSION_IN_TRANSCRIPT)
+}
+
+/** Read the agent's activity from the injected session hook (primitive selectors, so no new object per read). */
 function readActivity(props: SeatProps): AgentActivity {
   if (typeof props.useSession !== 'function') return ACTIVITY_UNKNOWN
   const running = props.useSession((state: unknown) => (state as { running?: unknown } | null)?.running === true)
+  const sending = props.useSession(hasSubmissionInFlight)
   const blank = props.useSession((state: unknown) => (state as { blank?: unknown } | null)?.blank === true)
-  return { running: running === true, blank: blank === true }
+  return { running: running === true || sending === true, blank: blank === true }
 }
 
 /** Force a re-render whenever this session's store entry changes. */
@@ -297,6 +315,10 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const suggestOpen = state !== null && state.suggest.open
   React.useEffect(() => { if (sessionId !== undefined) closeOnEdit(sessionId, draft) }, [sessionId, draft, suggestOpen])
 
+  // Back from another session: replies there went unseen, so the made suggestions wait for the host
+  // to confirm them. Declared before the auto-suggest effect so it runs first on mount.
+  React.useEffect(() => { if (sessionId !== undefined) doubtSuggestions(sessionId) }, [sessionId])
+
   // Auto-suggest: whenever the session shows (it returns) and whenever the agent finishes a reply,
   // fetch that reply's suggestions; the host made them already, or makes them once.
   const draftNow = React.useRef(draft)
@@ -307,7 +329,7 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
     void autoSuggest(sessionId, () => draftNow.current, t)
   }, [sessionId, auto, activity.running, t])
   // A message was sent and the agent is replying: the suggestions belong to the reply before it.
-  React.useEffect(() => { if (sessionId !== undefined && activity.running) dismissSuggest(sessionId) }, [sessionId, activity.running])
+  React.useEffect(() => { if (sessionId !== undefined && activity.running) retireSuggestions(sessionId) }, [sessionId, activity.running])
 
   const noReplyYet = activity.blank || activity.running
   const action = busy
@@ -524,7 +546,8 @@ export function SuggestPopover(props: { sessionId?: string; t: TFn }): React.Rea
         onMouseDown: keepComposerFocus, onClick: () => { dismissSuggest(sessionId) },
       }, StrokeIcon('dip-onboard-close-icon', 'close'))),
     React.createElement('ul', { className: 'dip-suggest-list' },
-      ...suggest.suggestions.map((text) => React.createElement('li', { key: text },
+      // Suggestions not yet confirmed for this point are from a past round: only placeholders show.
+      ...(suggest.current ? suggest.suggestions : []).map((text) => React.createElement('li', { key: text },
         React.createElement('button', {
           type: 'button', className: 'dip-suggest-item', onMouseDown: keepComposerFocus,
           onClick: () => { pickSuggestion(sessionId, text, state.actions) },

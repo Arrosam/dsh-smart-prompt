@@ -193,9 +193,24 @@ export class NextStepBook {
       entry = { key, suggestions: [], running: null }
       this.remember(sessionId, entry)
     }
-    if (entry.running === null && (more || entry.suggestions.length === 0)) entry.running = this.run(entry, context)
+    if (more) return race(this.more(entry, context), signal)
+    if (entry.running === null && entry.suggestions.length === 0) entry.running = this.run(entry, context)
     if (entry.running === null) return { ok: true, key, suggestions: entry.suggestions }
     return race(entry.running, signal)
+  }
+
+  /**
+   * New suggestions for a "more" request. One that arrives while a generation for the same point
+   * is running (the automatic one after an agent reply, or a first click) waits for it and then
+   * makes its own, avoiding what that one made. Joining it instead answered the click with the
+   * running generation's suggestions, so the user saw the automatic ones in place of new ones.
+   */
+  private async more(entry: Entry, context: NextStepContext): Promise<NextStepsOutcome> {
+    while (entry.running !== null) {
+      try { await entry.running } catch { /* that generation's failure is its own caller's */ }
+    }
+    entry.running = this.run(entry, context)
+    return entry.running
   }
 
   /** Abort every generation; the book is unusable afterwards. */

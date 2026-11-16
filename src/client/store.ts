@@ -97,6 +97,13 @@ export interface SuggestState {
   suggestions: readonly string[]
   /** That point's identity, as the host reported it; '' before any reply. */
   key: string
+  /**
+   * Whether `suggestions` are known to belong to the conversation's present point: set by a host
+   * reply, cleared when a new turn starts or the composer mounts again (the conversation may have
+   * moved on unseen). Until then the popover hides them and shows placeholders, so the previous
+   * round's suggestions never flash before the new ones (user bug report).
+   */
+  current: boolean
   /** Whether the popover shows. */
   open: boolean
   /** The point whose popover the user closed: automatic runs do not reopen it. */
@@ -104,7 +111,7 @@ export interface SuggestState {
   /** The request in flight; aborting it stops waiting (the host keeps what it generates). */
   controller: AbortController | null
   /**
-   * Whether that request may generate: true for "more", or while nothing is shown yet. A reopen
+   * Whether that request may generate: true for "more", or while nothing current is shown. A reopen
    * that only re-reads the made suggestions shows no progress, so it does not flicker.
    */
   generating: boolean
@@ -152,7 +159,7 @@ const listeners = new Map<string, Set<() => void>>()
 
 function fresh(): SessionState {
   return { phase: 'idle', backup: '', enhanced: '', meta: null, error: null, controller: null, actions: null, attachmentIds: [], serialize: null, doneBubbleOwner: null, ask: null,
-    suggest: { suggestions: [], key: '', open: false, dismissedKey: '', controller: null, generating: false, error: null } }
+    suggest: { suggestions: [], key: '', current: false, open: false, dismissedKey: '', controller: null, generating: false, error: null } }
 }
 
 /** State for one session, created on first use. */

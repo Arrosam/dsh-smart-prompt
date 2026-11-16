@@ -51,7 +51,7 @@ async function send(sessionId: string, request: SuggestRequest, t: TFn): Promise
   state.controller?.abort()
   const controller = new AbortController()
   state.controller = controller
-  state.generating = request === SUGGEST_REQUEST.more || state.suggestions.length === 0
+  state.generating = request === SUGGEST_REQUEST.more || !state.current || state.suggestions.length === 0
   state.error = null
   notify(sessionId)
   let error: string | null = null
@@ -77,6 +77,7 @@ function apply(state: SuggestState, key: string, suggestions: readonly string[])
     state.dismissedKey = ''
   }
   state.suggestions = suggestions
+  state.current = true
 }
 
 /**
@@ -125,6 +126,29 @@ export function dismissSuggest(sessionId: string): void {
   state.generating = false
   state.error = null
   notify(sessionId)
+}
+
+/**
+ * A new turn started: the suggestions belong to the reply before it. Close the popover and hold
+ * the made suggestions back until the host confirms them for the point the user asks about.
+ *
+ * @param sessionId - the session.
+ */
+export function retireSuggestions(sessionId: string): void {
+  dismissSuggest(sessionId)
+  storeFor(sessionId).suggest.current = false
+}
+
+/**
+ * The composer mounted again after being away (another session was showing): the conversation may
+ * have moved on unseen, so closed suggestions are held back until the host confirms them. An open
+ * popover is left as it was.
+ *
+ * @param sessionId - the session.
+ */
+export function doubtSuggestions(sessionId: string): void {
+  const state = storeFor(sessionId).suggest
+  if (!state.open) state.current = false
 }
 
 /**

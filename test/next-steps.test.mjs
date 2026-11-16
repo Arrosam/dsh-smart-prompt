@@ -195,3 +195,50 @@ test('NS-11 the model is asked to predict the user\'s own next message, not to r
   assert.match(llm.calls[0].system, /predict the message the user is most likely to type next/i)
   assert.match(llm.calls[0].system, /not recommending what they ought to do/)
 })
+
+/** Model whose calls the test releases one by one. */
+function heldLlm() {
+  const calls = []
+  return {
+    calls,
+    stream(options) {
+      let release
+      const ready = new Promise((resolve) => { release = resolve })
+      calls.push({ release, messages: JSON.parse(JSON.stringify(options.messages)) })
+      return (async function* () {
+        const text = await ready
+        yield { type: 'text-delta', index: 0, text }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+test('NS-12 [bug] "more" asked while another request for the same reply runs still makes new ones, after it', async () => {
+  // Before: the "more" joined the running request (e.g. the automatic one) and came back with its
+  // suggestions, so the click showed the automatic ones instead of new ones.
+  const llm = heldLlm()
+  const book = new NextStepBook()
+  const first = book.request('s1', context(llm), false, live())
+  await tick()
+  const more = book.request('s1', context(llm), true, live())
+  await tick()
+  assert.equal(llm.calls.length, 1, 'one model call at a time per conversation')
+  llm.calls[0].release(reply('A1', 'A2'))
+  assert.deepEqual((await first).suggestions, ['A1', 'A2'])
+  await tick()
+  assert.equal(llm.calls.length, 2, 'the "more" makes its own call once the first is done')
+  assert.ok(JSON.stringify(llm.calls[1].messages).includes('- A1'), 'and avoids what the first one made')
+  llm.calls[1].release(reply('B1', 'B2'))
+  assert.deepEqual((await more).suggestions, ['A1', 'A2', 'B1', 'B2'], 'the click gets new suggestions added')
+})
+
+test('NS-13 auto-suggest off in every stored form: a completed turn makes no model call', async () => {
+  for (const raw of [{}, { autoSuggest: false }, { autoSuggest: { get: () => false } }]) {
+    const { listeners, llm } = mountPlugin(raw, [reply('A1', 'A2')])
+    listeners['session/event']({ id: 's1', header: {} }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+    await flush()
+    assert.equal(llm.calls.length, 0, JSON.stringify(raw))
+  }
+})
