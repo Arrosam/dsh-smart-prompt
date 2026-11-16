@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.2.4
+
+- **Fixed: old suggestions flashed before the new ones**: after the agent replied, clicking the button could briefly show the previous round's suggestions before the new ones loaded. The panel now shows placeholder cards until the suggestions for the latest reply arrive. The same applies when you come back from another session.
+- **Fixed: "2 more" could return the automatic suggestions**: clicking **✦ 2 more** while the automatic suggestions were still being made gave you those instead of two new ones. It now waits for them to finish, then makes its own two.
+- **Fixed: the button flickered after sending**: right after you sent a message, the button briefly showed its empty-composer look (the four rays) before going inactive. It now goes straight to inactive.
+
 ## 1.2.3
 
 - **Next-step suggestions predict your next message**: the suggestions now guess what you're most likely to type next, in your own voice, instead of proposing next tasks for the agent. If the agent just asked you something, they answer it; if it finished something, they're your likely reaction. The likeliest one comes first. The prompt is in `prompts/next-steps.md`.
