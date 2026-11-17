@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.0
+
 - **Iterate**: the button after a rewrite is now **Revert | Retry | Iterate**. **Iterate** rewrites the rewritten prompt again, with the method that made it, so each pass builds on the last. **Revert** now steps back one version per click (each earlier rewrite, then your original draft), and **Retry** redoes the latest step from the version before it. If an Iterate fails, the version it started from stays in the composer with its buttons.
 
 ## 1.2.4
