@@ -10,7 +10,8 @@
 import { splitCommand } from '../command.js'
 import type { TFn } from './components.js'
 import { ENDPOINT, isAbort, postJson, type AnswerBody, type ApiResponse, type Endpoint } from './api.js'
-import { closeAsk, notify, storeFor, type AskNotice, type AskQuestion, type AskRun, type Idea, type InputActionsFace } from './store.js'
+import { isOneOf, MODE_VALUES, type Mode } from '../settings-fields.js'
+import { clear, closeAsk, notify, storeFor, type AskNotice, type AskQuestion, type AskRun, type Idea, type InputActionsFace } from './store.js'
 
 /** `kind` of the pending interaction the follow-up panel is published as. */
 export const FOLLOW_UP_KIND = 'dsh-smart-prompt-follow-up'
@@ -175,27 +176,42 @@ async function send(sessionId: string, controller: AbortController, endpoint: En
   }
 }
 
+/** How a refine relates to the ones before it. */
+export interface RefineOptions {
+  /** The mode to ask for; omitted or null leaves it to the settings page. */
+  mode?: Mode | null
+  /**
+   * Keep the Iterate trail: true when the refine redoes or builds on the current one (Retry,
+   * Iterate). A refine started from the star begins a new trail.
+   */
+  keepTrail?: boolean
+}
+
 /**
  * Send one draft to the host and write the result into the composer.
  *
- * Shared by the composer button and both Retries, so all follow the same state transitions:
- * busy -> done (draft replaced, `backup` keeps `text`), busy -> error (draft untouched), or
- * busy with the follow-up panel open, which continues the refine through {@link submitAsk}.
- * A slash-command draft with no body is ignored.
+ * Shared by the composer button, Iterate and both Retries, so all follow the same state
+ * transitions: busy -> done (draft replaced, `backup` keeps `text`), busy -> error (draft
+ * untouched), or busy with the follow-up panel open, which continues the refine through
+ * {@link submitAsk}. A slash-command draft with no body is ignored.
  *
  * @param sessionId - the session whose composer is rewritten.
  * @param text - the draft to enhance; becomes the Revert target.
  * @param actions - composer actions used to write the result.
  * @param t - localized copy lookup for failure messages.
+ * @param options - the mode to ask for, and whether the Iterate trail stays.
  */
-export function runImprove(sessionId: string, text: string, actions: InputActionsFace, t: TFn): void {
+export function runImprove(sessionId: string, text: string, actions: InputActionsFace, t: TFn, options: RefineOptions = {}): void {
   if (splitCommand(text).body === '') return
+  const mode = options.mode ?? null
   const current = storeFor(sessionId)
   const controller = new AbortController()
   current.controller = controller
   current.phase = 'busy'
   current.error = null
   current.backup = text
+  current.mode = mode
+  if (options.keepTrail !== true) current.trail = []
   current.meta = null
   current.enhanced = ''
   // A new refine gets its own success bubble.
@@ -215,14 +231,108 @@ export function runImprove(sessionId: string, text: string, actions: InputAction
       fail(sessionId, controller.signal.aborted ? t('err_ABORTED') : t('err_ATTACHMENTS'))
       return
     }
-    // No mode: the host reads it from the plugin settings page.
+    // Without a mode the host reads it from the plugin settings page.
     await send(sessionId, controller, ENDPOINT.improve, {
       sessionId,
       text,
+      ...(mode !== null ? { mode } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(publisher !== null ? { interactive: true } : {}),
     }, actions, t)
   })()
+}
+
+/**
+ * Redo the current refine (the capsule's Retry, the failure bubble's Retry): from the text it
+ * started from, in the mode it asked for, keeping the Iterate trail. After an Iterate that text is
+ * the previous refined version, so Retry regenerates the step Revert would undo (user decision).
+ */
+export function retryRefine(sessionId: string, actions: InputActionsFace, t: TFn): void {
+  const current = storeFor(sessionId)
+  runImprove(sessionId, current.backup, actions, t, { mode: current.mode, keepTrail: true })
+}
+
+/**
+ * Marks a refine Revert stepped back to: its success bubble was shown when it was made, so the
+ * status bar treats it as claimed and does not show it again.
+ */
+const RESTORED_BUBBLE_OWNER = Object.freeze({})
+
+/**
+ * Whether the session's last refine was an Iterate (or its Retry) that failed or was cancelled.
+ * The composer still holds the refined version it started from, so that version keeps its
+ * Revert | Retry | Iterate capsule rather than losing the trail.
+ */
+export function failedIterate(sessionId: string): boolean {
+  const current = storeFor(sessionId)
+  const top = current.trail.at(-1)
+  return current.phase === 'error' && top !== undefined && current.backup === top.enhanced
+}
+
+/** Make the newest trail version the current refine again (its bubble already shown). */
+function restoreVersion(sessionId: string): string | null {
+  const current = storeFor(sessionId)
+  const previous = current.trail.at(-1)
+  if (previous === undefined) return null
+  current.trail = current.trail.slice(0, -1)
+  current.backup = previous.backup
+  current.enhanced = previous.enhanced
+  current.meta = previous.meta
+  current.mode = previous.mode
+  current.phase = 'done'
+  current.error = null
+  current.controller = null
+  current.doneBubbleOwner = RESTORED_BUBBLE_OWNER
+  notify(sessionId)
+  return previous.enhanced
+}
+
+/**
+ * The failure bubble timed out: a failed Iterate falls back to the version it started from (still
+ * in the composer, with its capsule); any other failure resets the session.
+ */
+export function expireFailure(sessionId: string): void {
+  if (failedIterate(sessionId)) restoreVersion(sessionId)
+  else clear(sessionId)
+}
+
+/**
+ * Refine the refined prompt again, in the mode that made it, so iterating stays consistent (user
+ * decision). The current version joins the trail Revert steps back through. After a failed Iterate
+ * it tries that Iterate again.
+ */
+export function iterateRefine(sessionId: string, actions: InputActionsFace, t: TFn): void {
+  if (failedIterate(sessionId)) {
+    retryRefine(sessionId, actions, t)
+    return
+  }
+  const current = storeFor(sessionId)
+  if (current.phase !== 'done' || current.enhanced === '') return
+  const made = current.meta?.mode
+  // The mode the host reports it used; an older host's reply without one falls back to the mode asked for.
+  const mode = isOneOf(made, MODE_VALUES) ? made : current.mode
+  const version = { backup: current.backup, enhanced: current.enhanced, meta: current.meta, mode: current.mode }
+  current.trail = [...current.trail, version]
+  runImprove(sessionId, version.enhanced, actions, t, { mode, keepTrail: true })
+}
+
+/**
+ * The capsule's Revert: step back one version (user decision). After an Iterate that is the
+ * refined prompt it built on, with its own Revert, Retry and Iterate; otherwise the original
+ * draft, and the star returns. After a failed Iterate the composer already shows the version it
+ * started from, so Revert steps back from that one.
+ */
+export function revertRefine(sessionId: string, actions: InputActionsFace | null): void {
+  if (failedIterate(sessionId)) restoreVersion(sessionId)
+  const current = storeFor(sessionId)
+  if (current.trail.length > 0) {
+    const text = restoreVersion(sessionId)
+    if (actions !== null && text !== null) actions.setDraft(text)
+    return
+  }
+  const backup = current.backup
+  clear(sessionId)
+  if (actions !== null) actions.setDraft(backup)
 }
 
 /**

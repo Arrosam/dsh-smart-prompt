@@ -11,9 +11,9 @@ import { DEFAULT_MODE, type Mode } from '../settings-fields.js'
 import { MODE_ORDER, SLIDE, useModeSlide, useModeState, type SlideBarView } from './mode.js'
 import { hostModule } from './host-modules.js'
 import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboarding.js'
-import { cancelRefine, runImprove } from './refine.js'
+import { cancelRefine, expireFailure, failedIterate, iterateRefine, retryRefine, revertRefine, runImprove } from './refine.js'
 import { MODE_COPY } from './settings.js'
-import { clear, storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
+import { storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
 import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, doubtSuggestions, pickSuggestion, requestMoreSuggestions, retireSuggestions } from './suggest.js'
 import { SUGGEST_COLUMNS, SUGGEST_RAYS } from './styles.js'
 
@@ -53,11 +53,13 @@ const keepComposerFocus = (event: React.MouseEvent): void => { event.preventDefa
 
 /**
  * Stroke paths (12x12 grid) for the small line glyphs: a back-arrow for Revert, a circular
- * arrow for Retry, a cross for closing the follow-up panel.
+ * arrow for Retry, a double chevron up for Iterate (one more pass), a cross for closing the
+ * follow-up panel.
  */
 const STROKE_ICON_PATH = {
   revert: 'M4.6 2.2L1.8 5L4.6 7.8M1.8 5H7.4A3 3 0 0 1 7.4 11H5.2',
   retry: 'M10.2 6A4.2 4.2 0 1 1 8.6 2.7M8.9 0.9L9.2 3.2L6.9 3.6',
+  iterate: 'M2.8 6.2L6 3L9.2 6.2M2.8 9.6L6 6.4L9.2 9.6',
   close: 'M3 3L9 9M9 3L3 9',
 } as const
 
@@ -69,7 +71,7 @@ export function StrokeIcon(className: string, kind: keyof typeof STROKE_ICON_PAT
 }
 
 /**
- * One labelled capsule button (Revert, Retry, or the failure bubble's Retry). Every one
+ * One labelled capsule button (Revert, Retry, Iterate, or the failure bubble's Retry). Every one
  * keeps the composer's focus on press.
  */
 function capsuleButton(className: string, icon: keyof typeof STROKE_ICON_PATH, title: string, label: string, onClick: (event: React.MouseEvent) => void): React.ReactElement {
@@ -343,35 +345,44 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
 
   // Refined = the composer still holds exactly the text we wrote. Editing or sending
   // the draft changes it, which returns the chip to the star with no extra bookkeeping.
-  const refined = state !== null && !busy && state.phase === 'done' && state.enhanced !== '' && draft === state.enhanced
+  // A failed Iterate leaves the version it started from in the composer: it keeps its capsule.
+  const refined = state !== null && !busy && (
+    (state.phase === 'done' && state.enhanced !== '' && draft === state.enhanced)
+    || (sessionId !== undefined && failedIterate(sessionId) && draft === state.backup))
 
   // The first-use window explains the slide, so it opens only once the star is on screen and the
   // slide works.
   const starSwitchable = modeState.switchable && !refined
   React.useEffect(() => { if (starSwitchable) claimOnboarding() }, [starSwitchable])
 
+  // Revert steps back one version: the refined prompt an Iterate built on, else the draft.
   const onRevert = React.useCallback(() => {
     if (sessionId === undefined) return
-    const current = storeFor(sessionId)
-    const backup = current.backup
-    clear(sessionId)
-    if (actions !== null) actions.setDraft(backup)
+    revertRefine(sessionId, actions)
   }, [sessionId, actions])
 
-  // Retry regenerates from the ORIGINAL draft (the Revert target), not from the
-  // current refined text, so repeated retries never compound rewrites.
+  // Retry regenerates from the text the refine started from (the Revert target), not from
+  // the current refined text, so repeated retries never compound rewrites.
   const onRetry = React.useCallback(() => {
     if (sessionId === undefined || actions === null) return
-    runImprove(sessionId, storeFor(sessionId).backup, actions, t)
+    retryRefine(sessionId, actions, t)
+  }, [sessionId, actions, t])
+
+  // Iterate refines the refined text again, in the mode that made it; that is what compounds.
+  const onIterate = React.useCallback(() => {
+    if (sessionId === undefined || actions === null) return
+    iterateRefine(sessionId, actions, t)
   }, [sessionId, actions, t])
 
   if (refined) {
-    // After a refine the button itself becomes the Revert | Retry capsule: the same
-    // plate, two halves split by the hairline divider.
+    // After a refine the button itself becomes the Revert | Retry | Iterate capsule: the same
+    // plate, three segments split by hairline dividers (user decision: a third segment, not a menu).
     return React.createElement('div', { className: 'dip-root', 'data-refined': 'true', role: 'group' },
       capsuleButton('dip-revert', 'revert', t('revertTitle'), t('revert'), onRevert),
       React.createElement('span', { className: 'dip-divider', 'aria-hidden': 'true' }),
       capsuleButton('dip-retry', 'retry', t('retryTitle'), t('retry'), onRetry),
+      React.createElement('span', { className: 'dip-divider', 'aria-hidden': 'true' }),
+      capsuleButton('dip-iterate', 'iterate', t('iterateTitle'), t('iterate'), onIterate),
     )
   }
 
@@ -622,7 +633,7 @@ export function StatusBar(props: { sessionId?: string; t: TFn }): React.ReactEle
     // composer capsule needs for Revert/Retry until the draft is edited or sent.
     const timer = window.setTimeout(() => {
       if (phase === 'done') setHiddenToken(token)
-      else clear(sessionId)
+      else expireFailure(sessionId)
     }, ms)
     return () => { window.clearTimeout(timer) }
   }, [sessionId, phase, token])
@@ -668,7 +679,7 @@ export function StatusBar(props: { sessionId?: string; t: TFn }): React.ReactEle
     if (sessionId === undefined) return
     const current = storeFor(sessionId)
     if (current.phase !== 'error' || current.actions === null) return
-    runImprove(sessionId, current.backup, current.actions, t)
+    retryRefine(sessionId, current.actions, t)
   }, [sessionId, t])
 
   const visible = bubble ?? leaving

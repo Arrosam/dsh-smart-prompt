@@ -27,9 +27,10 @@ dsh plugin --profile web remove dsh-smart-prompt
 2. Click **✦**. After a few seconds the draft becomes:
    > Change `maxRatioFor` in `src/host/config.ts` to `2.5`, then verify with `pnpm build`.
 3. A short note above the composer shows the result: how many hard facts were kept, the length change, and the time taken.
-4. Not happy with it? Use the **Revert | Retry** buttons next to ✦:
-   - **Revert** puts your original draft back.
-   - **Retry** generates a new version from your original draft.
+4. Not happy with it? Use the **Revert | Retry | Iterate** buttons next to ✦:
+   - **Revert** goes back one version: the improved prompt before your last Iterate, or your original draft.
+   - **Retry** generates a new version from the same starting point as the current one.
+   - **Iterate** improves the improved prompt again, with the method that made it.
 
    They stay available until you edit or send the draft.
 

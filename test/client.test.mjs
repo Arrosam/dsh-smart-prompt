@@ -241,7 +241,7 @@ async function mountLive(button, initial) {
 
 const REFINED = '为登录接口增加按 IP 的限流，每分钟 60 次。'
 
-test('after a refine the composer button becomes the Revert | Retry capsule', async () => {
+test('after a refine the composer button becomes the Revert | Retry | Iterate capsule', async () => {
   const { button, bar } = await boot()
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => okResponse({ meta: { contextUsed: 'anaphora' } })
@@ -254,7 +254,8 @@ test('after a refine the composer button becomes the Revert | Retry capsule', as
     assert.equal(live.find('dip-btn').length, 0, 'the star is replaced while the refined text is untouched')
     assert.equal(live.find('dip-revert').length, 1)
     assert.equal(live.find('dip-retry').length, 1)
-    assert.equal(live.find('dip-capsule-icon').length, 2, 'each half carries its icon')
+    assert.equal(live.find('dip-iterate').length, 1)
+    assert.equal(live.find('dip-capsule-icon').length, 3, 'each segment carries its icon')
 
     const barRenderer = await mount(bar, { sessionId: 's1', t: (key) => key })
     const shown = JSON.stringify(barRenderer.toJSON())

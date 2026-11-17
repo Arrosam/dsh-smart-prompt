@@ -119,11 +119,29 @@ export interface SuggestState {
   error: string | null
 }
 
+/**
+ * One refine an Iterate built on: what the composer showed before the iterate, so Revert can
+ * step back to it (user decision: one version per click).
+ */
+export interface RefineVersion {
+  backup: string
+  enhanced: string
+  meta: Meta | null
+  mode: Mode | null
+}
+
 /** Per-session state. */
 export interface SessionState {
   phase: 'idle' | 'busy' | 'done' | 'error'
-  /** Draft as it was before the successful replacement. */
+  /** The text this refine started from: the draft, or the refined version an Iterate built on. */
   backup: string
+  /**
+   * The mode this refine was asked for explicitly, or null for the settings page's mode. Iterate
+   * and its Retry name the mode of the version they build on, so iterating stays consistent.
+   */
+  mode: Mode | null
+  /** The refines Iterate built on, oldest first; Revert steps back through them one per click. */
+  trail: RefineVersion[]
   /** The text we wrote into the composer. */
   enhanced: string
   meta: Meta | null
@@ -158,7 +176,7 @@ const states = new Map<string, SessionState>()
 const listeners = new Map<string, Set<() => void>>()
 
 function fresh(): SessionState {
-  return { phase: 'idle', backup: '', enhanced: '', meta: null, error: null, controller: null, actions: null, attachmentIds: [], serialize: null, doneBubbleOwner: null, ask: null,
+  return { phase: 'idle', backup: '', mode: null, trail: [], enhanced: '', meta: null, error: null, controller: null, actions: null, attachmentIds: [], serialize: null, doneBubbleOwner: null, ask: null,
     suggest: { suggestions: [], key: '', current: false, open: false, dismissedKey: '', controller: null, generating: false, error: null } }
 }
 
@@ -213,6 +231,8 @@ export function clear(sessionId: string, phase: 'idle' | 'error' = 'idle', error
   state.phase = phase
   state.error = error
   state.backup = ''
+  state.mode = null
+  state.trail = []
   state.enhanced = ''
   state.meta = null
   state.controller = null

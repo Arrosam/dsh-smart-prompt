@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Iterate**: the button after a rewrite is now **Revert | Retry | Iterate**. **Iterate** rewrites the rewritten prompt again, with the method that made it, so each pass builds on the last. **Revert** now steps back one version per click (each earlier rewrite, then your original draft), and **Retry** redoes the latest step from the version before it. If an Iterate fails, the version it started from stays in the composer with its buttons.
+
 ## 1.2.4
 
 - **Fixed: old suggestions flashed before the new ones**: after the agent replied, clicking the button could briefly show the previous round's suggestions before the new ones loaded. The panel now shows placeholder cards until the suggestions for the latest reply arrive. The same applies when you come back from another session.

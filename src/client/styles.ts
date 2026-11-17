@@ -11,7 +11,7 @@
  *
  * `.dip-root` — the capsule (border + radius)
  *   `.dip-btn`     — the improve action; the active mode's glyph in `currentColor`
- *   `.dip-revert` / `.dip-divider` / `.dip-retry` — the refined state's two halves
+ *   `.dip-revert` / `.dip-divider` / `.dip-retry` / `.dip-iterate` — the refined state's three segments
  *
  * `.dip-slide` — the mode bar a press on the star opens, floating in the page body above the star
  *   `.dip-slide-thumb` — the plate under the selected segment; `.dip-slide-seg` — one mode
@@ -139,13 +139,13 @@ export const css = [
   '.dip-root[data-armed="true"]{border-color:' + ARMED_RIM + '}',
 
   /* ---------- the improve action ---------- */
-  '.dip-btn,.dip-revert,.dip-retry{display:inline-flex;align-items:center;justify-content:center;gap:5px;',
+  '.dip-btn,.dip-revert,.dip-retry,.dip-iterate{display:inline-flex;align-items:center;justify-content:center;gap:5px;',
   'height:100%;box-sizing:border-box;border:0;outline:none;background:transparent;color:inherit;cursor:pointer;',
   'font:inherit;font-size:12px;line-height:1;white-space:nowrap;transition:background-color .15s,color .15s}',
   '.dip-btn{padding:0 12px}',
-  '.dip-revert,.dip-retry{padding:0 10px}',
-  '.dip-btn:hover:not(:disabled),.dip-revert:hover,.dip-retry:hover{background:' + HOVER_BG + ';color:var(--dsw-alias-label-primary)}',
-  '.dip-btn:focus-visible,.dip-revert:focus-visible,.dip-retry:focus-visible{box-shadow:' + FOCUS_RING + '}',
+  '.dip-revert,.dip-retry,.dip-iterate{padding:0 10px}',
+  '.dip-btn:hover:not(:disabled),.dip-revert:hover,.dip-retry:hover,.dip-iterate:hover{background:' + HOVER_BG + ';color:var(--dsw-alias-label-primary)}',
+  '.dip-btn:focus-visible,.dip-revert:focus-visible,.dip-retry:focus-visible,.dip-iterate:focus-visible{box-shadow:' + FOCUS_RING + '}',
   '.dip-btn:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}',
   '.dip-icon{width:14px;height:14px;flex:none;display:block}',
   '.dip-capsule-icon{display:block;flex:none}',
@@ -197,7 +197,7 @@ export const css = [
   // Light: the bolt strikes — a quick double flash with a jolt in size, then a dim pause.
   '.dip-root[data-busy="true"] .dip-icon[data-mode="light"]{animation:dip-bolt-strike ' + BOLT_STRIKE + '}',
 
-  /* ---------- refined: the Revert | Retry halves ---------- */
+  /* ---------- refined: the Revert | Retry | Iterate segments ---------- */
   '.dip-divider{width:1px;align-self:stretch;margin:7px 0;background:var(--dsw-alias-border-l2);pointer-events:none}',
 
   /* ---------- status bar ---------- */
@@ -382,7 +382,7 @@ export const css = [
 
   /* ---------- motion preferences ---------- */
   '@media (prefers-reduced-motion: reduce){',
-  '.dip-icon,.dip-slide,.dip-slide-thumb,.dip-slide-seg,.dip-btn,.dip-revert,.dip-retry,.dip-bar,.dip-bar-retry,.dip-idea,.dip-ask-btn,.dip-stardea,.dip-onboard,',
+  '.dip-icon,.dip-slide,.dip-slide-thumb,.dip-slide-seg,.dip-btn,.dip-revert,.dip-retry,.dip-iterate,.dip-bar,.dip-bar-retry,.dip-idea,.dip-ask-btn,.dip-stardea,.dip-onboard,',
   '.dip-root,.dip-rays,.dip-ray,.dip-suggest,.dip-suggest-item,.dip-suggest-item[data-loading="true"],',
   '.dip-stardea-glyph,.dip-stardea-star,.dip-stardea-rays,.dip-glyph-pen,.dip-glyph-ink{animation:none!important;transition-duration:.01ms!important}',
   '}',
