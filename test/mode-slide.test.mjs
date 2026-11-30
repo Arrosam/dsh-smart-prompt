@@ -71,7 +71,7 @@
 //  SH-01 the chord sends the star click's request and writes the same draft
 //  SH-02 one Shift, a released pair, reverse order, and a second chord
 //  SH-03 an outside target or no target does nothing
-//  SH-04 empty / whitespace (suggestions face) and bare command never refine; a command with a body refines
+//  SH-04 the chord does what a click does: suggestions when empty, refine with a body, nothing when disabled
 //  SH-05 a key between the Shifts suppresses the chord; a key before them does not
 //  SH-06 Ctrl / Alt / Meta held with both Shifts never refines
 //  SH-07 an IME composition suppresses the chord; blur clears a held Shift
@@ -119,6 +119,7 @@ const DRAFT = '把那个接口加上限流'
 const REFINED = '为登录接口增加按 IP 的限流，每分钟 60 次。'
 const META = { mode: 'standard', model: 'p/m', ratio: 1.4, ratioLabel: '1.4x', elapsedMs: 2100, anchors: { total: 0, kept: 0, reinjected: 0 }, note: '', contextUsed: 'none' }
 const IMPROVE_URL = '/dsh-smart-prompt/api/improve'
+const SUGGEST_URL = '/dsh-smart-prompt/api/suggest'
 /** Availability states in which switching is impossible (S1). */
 const NOT_SWITCHABLE = [
   { name: 'no configForms service', form: undefined, shows: 'standard' },
@@ -325,17 +326,18 @@ async function boot({ form, lang = 'zh', viewport = VIEWPORT, withDocument = tru
 
 function seatProps(env, entry, live, actions) {
   const base = typeof entry.options.inject === 'function' ? entry.options.inject('s1') : {}
-  return { ...base, sessionId: 's1', useInput: (sel) => sel({ draft: live.draft, attachmentIds: [], phase: 'plain' }), inputActions: actions, t: env.t }
+  const session = live.session === undefined ? {} : { useSession: (sel) => sel(live.session) }
+  return { ...base, ...session, sessionId: 's1', useInput: (sel) => sel({ draft: live.draft, attachmentIds: [], phase: 'plain' }), inputActions: actions, t: env.t }
 }
 
 /**
  * Mount the composer star. live.el is the pressed div.dip-root as a DOM element: it records
  * pointer captures and (unless rect is false) reports its bounding rect.
  */
-async function mountStar(env, { rect = true, draft = DRAFT } = {}) {
+async function mountStar(env, { rect = true, draft = DRAFT, session } = {}) {
   const entry = env.registered.find((r) => r.options.id === BUTTON_ID)
   assert.ok(entry !== undefined, 'the composer star is registered')
-  const live = { env, draft, captures: [], at: { ...PRESS } }
+  const live = { env, draft, session, captures: [], at: { ...PRESS } }
   live.el = {
     setPointerCapture: (id) => { live.captures.push(id) },
     releasePointerCapture() {},
@@ -431,7 +433,11 @@ function stubFetch({ hold = false } = {}) {
       init.signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })), { once: true })
     })
   }
-  return { improves: () => sent.filter((s) => s.url === IMPROVE_URL), restore: () => { globalThis.fetch = original } }
+  return {
+    improves: () => sent.filter((s) => s.url === IMPROVE_URL),
+    suggests: () => sent.filter((s) => s.url === SUGGEST_URL),
+    restore: () => { globalThis.fetch = original },
+  }
 }
 
 /** Run fn with a fetch stub installed. */
@@ -1432,21 +1438,26 @@ slideTest('SH-03 [Scope] the chord outside the composer does nothing', async () 
   })
 })
 
-slideTest('SH-04 [EP draft] empty, whitespace and bare command never refine; a command with a body refines', async () => {
-  // An empty or whitespace composer turns the star into the next-step suggestions button (enabled);
-  // the chord is a refine shortcut only, so it does nothing there. A bare command stays disabled.
+slideTest('SH-04 [EP draft] the chord does what a click does: suggestions when empty, a refine with a body, nothing when disabled', async () => {
+  // An empty or whitespace composer turns the star into the next-step suggestions button, so the
+  // chord opens the suggestions there (user decision); with no finished reply yet that star is
+  // disabled and the chord does nothing. A bare command keeps the star disabled.
+  const AGENT_REPLYING = { running: true, blank: false }
   const rows = [
-    { name: 'empty', draft: '', improves: 0, disabled: false },
-    { name: 'whitespace', draft: '   ', improves: 0, disabled: false },
-    { name: 'bare command', draft: '/bugfix', improves: 0, disabled: true },
-    { name: 'command with a body', draft: '/bugfix 把登录接口改快一点', improves: 1, disabled: false },
+    { name: 'empty', draft: '', improves: 0, suggests: 1, disabled: false },
+    { name: 'whitespace', draft: '   ', improves: 0, suggests: 1, disabled: false },
+    { name: 'empty while the agent replies', draft: '', session: AGENT_REPLYING, improves: 0, suggests: 0, disabled: true },
+    { name: 'bare command', draft: '/bugfix', improves: 0, suggests: 0, disabled: true },
+    { name: 'command with a body', draft: '/bugfix 把登录接口改快一点', improves: 1, suggests: 0, disabled: false },
   ]
   for (const row of rows) {
     await withFetch(async (net) => {
-      const live = await mountStar(await boot(), { draft: row.draft })
+      const live = await mountStar(await boot(), { draft: row.draft, session: row.session })
       assert.equal(live.star().props.disabled, row.disabled, row.name + ': the star disabled state matches')
       await chord(live.env, composerEditor())
-      assert.equal(net.improves().length, row.improves, row.name + ': request count')
+      assert.equal(net.improves().length, row.improves, row.name + ': refine requests')
+      assert.equal(net.suggests().length, row.suggests, row.name + ': suggestion requests')
+      if (row.suggests > 0) assert.equal(live.root().props['data-suggest'], 'open', row.name + ': the suggestions opened, as on a click')
     })
   }
 })

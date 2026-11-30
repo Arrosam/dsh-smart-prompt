@@ -1,5 +1,6 @@
 /**
- * The composer's refine shortcut: press the left and right Shift keys together.
+ * The star's keyboard shortcut: press the left and right Shift keys together to do what a click
+ * on the star does (refine a draft, or open the next-step suggestions on an empty composer).
  *
  * DSH's shortcut registry cannot express this chord: it records one non-modifier key plus
  * modifiers (and reserves Tab), so a two-Shift chord is not a registrable command. The plugin
@@ -54,7 +55,8 @@ export function isComposerEvent(target: EventTarget | null, star: Element | null
 }
 
 /**
- * Run `refine` when the left and right Shift keys are pressed together in the composer.
+ * Run `refine` (the star's click action) when the left and right Shift keys are pressed together
+ * in the composer.
  *
  * The two keydowns may arrive in either order. The chord fires once per press: holding either
  * Shift does not repeat it, and both must be released before the next chord. A non-Shift key

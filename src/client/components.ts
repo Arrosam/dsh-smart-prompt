@@ -360,13 +360,12 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const starSwitchable = modeState.switchable && !refined
   React.useEffect(() => { if (starSwitchable) claimOnboarding() }, [starSwitchable])
 
-  // Left + right Shift runs the same action as clicking the star (see shortcut.ts). The
-  // listener goes away with the star, so the Revert | Retry | Iterate capsule has no refine
-  // shortcut. It is a refine shortcut only: on an empty composer (the star's next-step
-  // suggestions face) the chord does nothing.
+  // Left + right Shift runs exactly the star's click (see shortcut.ts): a refine with a draft,
+  // the next-step suggestions on an empty composer (user decision), nothing while the star is
+  // disabled. The listener goes away with the star, so the Revert | Retry | Iterate capsule has
+  // no shortcut.
   const rootRef = React.useRef<HTMLDivElement | null>(null)
-  const onChord = React.useCallback(() => { if (!suggestMode) onClick() }, [suggestMode, onClick])
-  useBothShiftRefine(onChord, !refined, rootRef)
+  useBothShiftRefine(onClick, !refined, rootRef)
 
   // Revert steps back one version: the refined prompt an Iterate built on, else the draft.
   const onRevert = React.useCallback(() => {
