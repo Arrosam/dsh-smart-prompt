@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.1
+
+- **Both Shift keys on an empty composer open the next-step suggestions**: the both-Shift chord now does exactly what a click on the ✦ star does. On an empty (or whitespace-only) composer that opens **What to ask next**, and a second chord closes it, like a second click; in 1.4.0 the chord did nothing there. With a draft it still refines. While the star is disabled (a command-only draft, or an empty composer before the agent's first finished reply or while it is replying) the chord still does nothing.
+
 ## 1.4.0
 
 - **DSH 0.2.1-rc.3 compatibility**: verified the plugin on DSH `0.2.1-rc.3`. That release adds More menus to the sidebar, conversation view and right sidebar, restores unsent New Session drafts across conversation switches, and aligns the DeepSeek API-key model list. It does not change the client slot contracts, the `uiSession` pending-interaction registry, `configForms`, `llm.stream`, the host web-server route or the settings section this plugin uses. A real refine (including the `/answer` follow-up path), the saved mode and star icon, the follow-up panel, Stardea and the Revert | Retry capsule all worked unchanged; no API or integration change was required for rc.3 (the only rc.3-specific code change is the settings-hint copy below).
