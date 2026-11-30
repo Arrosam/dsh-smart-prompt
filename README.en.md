@@ -25,7 +25,7 @@ dsh plugin --profile web add github:Arrosam/dsh-smart-prompt
 # or straight from GitHub (prebuilt lib/ is committed — no local build needed)
 ```
 
-Restart `dsh web`; a **✦** appears in the composer tool row, left of the submit action. **Zero configuration** — no API key; it uses the harness's own model service and credential store. Requires `dsh >= 0.1.1-rc.2` (verified on `0.1.5-rc.1`).
+Restart `dsh web`; a **✦** appears in the composer tool row, left of the submit action. **Zero configuration** — no API key; it uses the harness's own model service and credential store. Requires `dsh >= 0.1.1-rc.2` (verified on `0.2.1-rc.3`).
 
 ```sh
 dsh plugin --profile web remove dsh-smart-prompt   # uninstall
@@ -63,8 +63,10 @@ No preview-and-compare panel, no voice input, no self-updater, no multi-stage LL
    > 把 `src/host/config.ts` 里的 `maxRatioFor` 改成 `2.5`；用 `pnpm build` 验证一下。
 4. Read the certificate on the status bar above the composer: `已增强 · 保真 5/5 · 1.0x · 2.2s`
 5. **Press**「撤回」(Undo) to **restore** the original — valid for 8 seconds; edit by hand and the bar disappears
-6. **Switch** the improvement method by **holding the ✦ star** (or sliding it sideways): a capsule mode bar opens above it, floating over the page, with Detailed ← Standard → Light. Slide to a mode and let go; sliding past an end stays there, and Esc or letting go without sliding keeps the mode. The star's icon shows the active mode (a stretched star writing on a page for Detailed, the ✦ for Standard, a lightning bolt for Light). While a rewrite runs, the icon plays its mode's animation: the ✦ spins, the star-pen writes its line on the page over and over, and the lightning bolt strikes with a quick double flash. The same setting is under **Improvement method** in **Settings → Plugins → dsh-smart-prompt**, and the two stay in sync. The first time the star appears, a small window above the composer explains the hold-and-slide and the three modes; it shows once per DSH profile (restarts and page reloads don't bring it back) and never blocks typing.
+6. **Switch** the improvement method by **holding the ✦ star** (or sliding it sideways): a capsule mode bar opens above it, floating over the page, with Detailed ← Standard → Light. Slide to a mode and let go; sliding past an end stays there, and Esc or letting go without sliding keeps the mode. The star's icon shows the active mode (a stretched star writing on a page for Detailed, the ✦ for Standard, a lightning bolt for Light). While a rewrite runs, the icon plays its mode's animation: the ✦ spins, the star-pen writes its line on the page over and over, and the lightning bolt strikes with a quick double flash. The same setting is under **Improvement method** in **Plugins → View dsh-smart-prompt** (older DSH builds: **Settings → Plugins → dsh-smart-prompt**), and the two stay in sync. The first time the star appears, a small window above the composer explains the hold-and-slide and the three modes; it shows once per DSH profile (restarts and page reloads don't bring it back) and never blocks typing.
 7. **Click** ✦ again to **cancel** a run in progress — the draft stays untouched
+
+**Keyboard:** with the composer focused, press the **left and right Shift keys together** to start the same refinement as clicking ✦. It calls the star's existing click handler, so the mode, busy animation, follow-up questions, cancel-on-second-press and Revert | Retry | Iterate result are unchanged. The chord is ignored outside the composer, on an empty, whitespace-only or command-only draft, while Ctrl/Alt/Cmd is held, during IME composition, and when another key is pressed between the two Shifts. It is a plugin-local chord, not a DSH shortcut: DSH's shortcut registry records one key plus modifiers and cannot express two Shift keys, and DSH `0.2.1-rc.3` already uses **Shift+Tab** for its command menu, popup selects, drilled panes and dialogs and reserves `Tab`, so the plugin leaves that key alone. On a Windows Chinese IME Shift switches the input mode; if the chord does not reach the page there, click ✦.
 
 ### Usage examples
 
@@ -166,7 +168,7 @@ Worst case **5.43:1** (disabled label; WCAG AA wants >= 4.5:1) — the control s
 - **Re-append notice** — only when the deterministic fallback fired: `已增强 · 保真 5/5 · 1.4x · 3.1s · 已回灌 src/a.ts`
 - **Preserved-details block** — appended to the rewrite on re-append: `保留原始细节 / Preserved original details:` followed by the exact strings
 - **Failure copy (draft untouched)** — "增强超时（180000ms），原文未改动" / "未找到可用模型：请先在设置里选默认模型" / "增强结果超出长度上限（…），已保留原文"
-- **Mode selection** — hold the ✦ star and slide along the mode bar (Detailed ← Standard → Light), or choose it in **Settings → Plugins → dsh-smart-prompt**, where a hint under **Improvement method** names the gesture; the star's icon shows the active mode, and a one-time window explains it on first use
+- **Mode selection** — hold the ✦ star and slide along the mode bar (Detailed ← Standard → Light), or choose it in **Plugins → View dsh-smart-prompt** (older DSH builds: **Settings → Plugins → dsh-smart-prompt**), where a hint under **Improvement method** names the gesture; the star's icon shows the active mode, and a one-time window explains it on first use
 - **Chip state** — a 28px star circle at rest, expanding on hover into a single-purpose glass chip (the left neighbor reflows automatically)
 - **API response** — `POST /api/improve` returns the rewritten body plus certificate fields (fidelity count / length ratio / contextUsed / elapsed), ready for scripts to consume
 - **Cancellation feedback** — after an abort the status bar disappears immediately and the draft is preserved; no dangling timers, no half-written text

@@ -65,6 +65,18 @@
 //  SL-80 the star's title second line mentions holding (zh 按住, en hold)
 //  SL-81 the first-use window still opens and mentions holding (zh, en)
 //  SL-82 the Revert | Retry capsule has no data-mode and never shows the bar
+//
+// The both-Shift refine shortcut reuses this star harness. It is a window keydown listener
+// (src/client/shortcut.ts), so these cases dispatch keydown/keyup to the fake window:
+//  SH-01 the chord sends the star click's request and writes the same draft
+//  SH-02 one Shift, a released pair, reverse order, and a second chord
+//  SH-03 an outside target or no target does nothing
+//  SH-04 empty / whitespace (suggestions face) and bare command never refine; a command with a body refines
+//  SH-05 a key between the Shifts suppresses the chord; a key before them does not
+//  SH-06 Ctrl / Alt / Meta held with both Shifts never refines
+//  SH-07 an IME composition suppresses the chord; blur clears a held Shift
+//  SH-08 busy: the chord cancels the run and starts nothing new
+//  SH-09 the Revert | Retry | Iterate capsule has no shortcut; unmount removes the listener
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -320,10 +332,10 @@ function seatProps(env, entry, live, actions) {
  * Mount the composer star. live.el is the pressed div.dip-root as a DOM element: it records
  * pointer captures and (unless rect is false) reports its bounding rect.
  */
-async function mountStar(env, { rect = true } = {}) {
+async function mountStar(env, { rect = true, draft = DRAFT } = {}) {
   const entry = env.registered.find((r) => r.options.id === BUTTON_ID)
   assert.ok(entry !== undefined, 'the composer star is registered')
-  const live = { env, draft: DRAFT, captures: [], at: { ...PRESS } }
+  const live = { env, draft, captures: [], at: { ...PRESS } }
   live.el = {
     setPointerCapture: (id) => { live.captures.push(id) },
     releasePointerCapture() {},
@@ -413,7 +425,7 @@ function stubFetch({ hold = false } = {}) {
   const sent = []
   const original = globalThis.fetch
   globalThis.fetch = (url, init = {}) => {
-    sent.push({ url: String(url), signal: init.signal })
+    sent.push({ url: String(url), signal: init.signal, body: init.body })
     if (!hold) return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, text: REFINED, meta: META }) })
     return new Promise((_resolve, reject) => {
       init.signal?.addEventListener?.('abort', () => reject(Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })), { once: true })
@@ -426,6 +438,47 @@ function stubFetch({ hold = false } = {}) {
 async function withFetch(fn, opts) {
   const net = stubFetch(opts)
   try { return await fn(net) } finally { net.restore() }
+}
+
+// ---------------------------------------------------------------- both-Shift shortcut
+
+/** The host's composer editor, as the shortcut's scope check reads it. */
+function composerEditor() {
+  const editor = {
+    isContentEditable: true,
+    closest(selector) { return selector === '[data-composer-input="true"]' ? editor : null },
+  }
+  return editor
+}
+
+/** One keyboard event dispatched to the fake window, as the browser shapes a key event. */
+async function pressKey(env, type, code, target, over = {}) {
+  const event = {
+    type,
+    key: code.startsWith('Shift') ? 'Shift' : code,
+    code,
+    target,
+    isComposing: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    shiftKey: type === 'keydown',
+    preventDefault() {},
+    stopPropagation() {},
+    ...over,
+  }
+  await act(() => { env.dispatch(type, event) })
+}
+
+/** Press both Shifts in order, settle, then release them; the release can be skipped. */
+async function chord(env, target, { first = 'ShiftLeft', second = 'ShiftRight', over = {}, release = true } = {}) {
+  await pressKey(env, 'keydown', first, target, over)
+  await pressKey(env, 'keydown', second, target, over)
+  await settle()
+  if (!release) return
+  await pressKey(env, 'keyup', first, target)
+  await pressKey(env, 'keyup', second, target)
+  await settle()
 }
 
 // ---------------------------------------------------------------- oracle and assertions
@@ -1327,4 +1380,152 @@ regressionTest('SL-94 window release listeners exist only while the bar is open'
   assert.ok(env.count('pointerup') > base.up && env.count('pointercancel') > base.cancel && env.count('blur') > base.blur, 'registered while open')
   await up(live)
   assert.deepEqual({ up: env.count('pointerup'), cancel: env.count('pointercancel'), blur: env.count('blur') }, base, 'removed once closed')
+})
+
+// ================================================================ S11 both-Shift shortcut
+
+slideTest('SH-01 [EP path] the chord starts one refine with the same request as a star click', async () => {
+  const clicked = await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    await click(live, MOUSE_CLICK)
+    assert.equal(net.improves().length, 1, 'click: one request')
+    return { body: net.improves()[0].body, draft: live.draft }
+  })
+  const chorded = await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    await chord(live.env, composerEditor())
+    assert.equal(net.improves().length, 1, 'chord: one request')
+    return { body: net.improves()[0].body, draft: live.draft }
+  })
+  assert.deepEqual(chorded, clicked, 'the chord sends the click request and writes the same draft')
+})
+
+slideTest('SH-02 [State] one Shift or a released pair does nothing; reverse order and a second chord fire', async () => {
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    const editor = composerEditor()
+    await pressKey(live.env, 'keydown', 'ShiftLeft', editor)
+    await pressKey(live.env, 'keyup', 'ShiftLeft', editor)
+    assert.equal(net.improves().length, 0, 'one Shift only')
+    await pressKey(live.env, 'keydown', 'ShiftLeft', editor)
+    await pressKey(live.env, 'keyup', 'ShiftLeft', editor)
+    await pressKey(live.env, 'keydown', 'ShiftRight', editor)
+    assert.equal(net.improves().length, 0, 'a released left Shift does not pair with the right one')
+    await pressKey(live.env, 'keyup', 'ShiftRight', editor)
+    await chord(live.env, editor, { first: 'ShiftRight', second: 'ShiftLeft' })
+    assert.equal(net.improves().length, 1, 'the reverse order fires')
+    assert.equal(live.draft, REFINED, 'the draft was refined')
+    live.draft = DRAFT
+    await live.rerender()
+    assert.equal(byClass(live.renderer.root, CLS.star).length, 1, 'editing back to the draft restores the star')
+    await chord(live.env, editor)
+    assert.equal(net.improves().length, 2, 'a later chord fires again')
+  })
+})
+
+slideTest('SH-03 [Scope] the chord outside the composer does nothing', async () => {
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    await chord(live.env, { closest: () => null })
+    await chord(live.env, null)
+    assert.equal(net.improves().length, 0, 'neither an outside target nor no target refines')
+  })
+})
+
+slideTest('SH-04 [EP draft] empty, whitespace and bare command never refine; a command with a body refines', async () => {
+  // An empty or whitespace composer turns the star into the next-step suggestions button (enabled);
+  // the chord is a refine shortcut only, so it does nothing there. A bare command stays disabled.
+  const rows = [
+    { name: 'empty', draft: '', improves: 0, disabled: false },
+    { name: 'whitespace', draft: '   ', improves: 0, disabled: false },
+    { name: 'bare command', draft: '/bugfix', improves: 0, disabled: true },
+    { name: 'command with a body', draft: '/bugfix 把登录接口改快一点', improves: 1, disabled: false },
+  ]
+  for (const row of rows) {
+    await withFetch(async (net) => {
+      const live = await mountStar(await boot(), { draft: row.draft })
+      assert.equal(live.star().props.disabled, row.disabled, row.name + ': the star disabled state matches')
+      await chord(live.env, composerEditor())
+      assert.equal(net.improves().length, row.improves, row.name + ': request count')
+    })
+  }
+})
+
+slideTest('SH-05 [Decision] a key between the two Shifts suppresses the chord; a key before them does not', async () => {
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    const editor = composerEditor()
+    await pressKey(live.env, 'keydown', 'ShiftLeft', editor)
+    await pressKey(live.env, 'keydown', 'KeyA', editor)
+    await pressKey(live.env, 'keydown', 'ShiftRight', editor)
+    assert.equal(net.improves().length, 0, 'a letter between the Shifts')
+    await pressKey(live.env, 'keyup', 'ShiftRight', editor)
+    await pressKey(live.env, 'keyup', 'KeyA', editor)
+    await pressKey(live.env, 'keyup', 'ShiftLeft', editor)
+    await pressKey(live.env, 'keydown', 'KeyA', editor)
+    await pressKey(live.env, 'keyup', 'KeyA', editor)
+    await chord(live.env, editor)
+    assert.equal(net.improves().length, 1, 'a key before the chord does not suppress it')
+  })
+})
+
+slideTest('SH-06 [Decision] Ctrl, Alt or Meta held with both Shifts never refines', async () => {
+  for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) {
+    await withFetch(async (net) => {
+      const live = await mountStar(await boot())
+      await chord(live.env, composerEditor(), { over: { [modifier]: true } })
+      assert.equal(net.improves().length, 0, modifier + ' held')
+    })
+  }
+})
+
+slideTest('SH-07 [State] an IME composition suppresses the chord; focus loss and blur clear a held Shift', async () => {
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    const editor = composerEditor()
+    await chord(live.env, editor, { over: { isComposing: true } })
+    assert.equal(net.improves().length, 0, 'composing')
+    await pressKey(live.env, 'keydown', 'ShiftLeft', editor)
+    await act(() => { live.env.dispatch('focusout', { type: 'focusout', target: editor, relatedTarget: null }) })
+    await pressKey(live.env, 'keydown', 'ShiftRight', editor)
+    assert.equal(net.improves().length, 0, 'focusout forgot the left Shift')
+    await pressKey(live.env, 'keyup', 'ShiftRight', editor)
+    await pressKey(live.env, 'keydown', 'ShiftLeft', editor)
+    await act(() => { live.env.dispatch('blur', { type: 'blur' }) })
+    await pressKey(live.env, 'keydown', 'ShiftRight', editor)
+    assert.equal(net.improves().length, 0, 'blur forgot the left Shift')
+    await pressKey(live.env, 'keyup', 'ShiftRight', editor)
+    await chord(live.env, editor)
+    assert.equal(net.improves().length, 1, 'a complete chord after the focus loss still works')
+  })
+})
+
+slideTest('SH-08 [State busy] a chord while a refine runs cancels it and starts nothing new', async () => {
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    const editor = composerEditor()
+    await chord(live.env, editor)
+    assert.equal(net.improves().length, 1, 'the first chord starts a refine')
+    assert.equal(net.improves()[0].signal?.aborted, false, 'in flight')
+    await chord(live.env, editor)
+    assert.equal(net.improves().length, 1, 'nothing new starts')
+    assert.equal(net.improves()[0].signal?.aborted, true, 'the refine is cancelled')
+    assert.equal(byClass(live.renderer.root, CLS.star).length, 1, 'the star is still the same control')
+  }, { hold: true })
+})
+
+slideTest('SH-09 [State capsule] the Revert | Retry | Iterate capsule has no shortcut; unmount removes the listener', async () => {
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot())
+    assert.equal(live.env.count('keydown'), 1, 'one shortcut keydown listener while the star shows')
+    await chord(live.env, composerEditor())
+    assert.equal(net.improves().length, 1, 'the chord refines once')
+    await settle()
+    assert.equal(byClass(live.renderer.root, CLS.revert).length, 1, 'the capsule replaced the star')
+    assert.equal(live.env.count('keydown'), 0, 'the shortcut listener went with the star')
+    await chord(live.env, composerEditor())
+    assert.equal(net.improves().length, 1, 'the chord cannot refine from the capsule')
+    await act(() => live.renderer.unmount())
+    assert.equal(live.env.count('keydown'), 0, 'nothing left after unmount')
+  })
 })

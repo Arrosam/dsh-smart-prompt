@@ -12,6 +12,7 @@ import { MODE_ORDER, SLIDE, useModeSlide, useModeState, type SlideBarView } from
 import { hostModule } from './host-modules.js'
 import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboarding.js'
 import { cancelRefine, expireFailure, failedIterate, iterateRefine, retryRefine, revertRefine, runImprove } from './refine.js'
+import { useBothShiftRefine } from './shortcut.js'
 import { MODE_COPY } from './settings.js'
 import { storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
 import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, doubtSuggestions, pickSuggestion, requestMoreSuggestions, retireSuggestions } from './suggest.js'
@@ -296,9 +297,16 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
     if (props.serializeAttachments !== undefined) state.serialize = props.serializeAttachments
   }
 
+  // The star's one action. The disabled attribute enforces this for pointer clicks; the
+  // both-Shift shortcut calls the same callback, so it must see the same guard, not a copy.
+  // On an empty composer the star asks for next-step suggestions, which need a finished reply.
+  const noReplyYet = activity.blank || activity.running
+  const isDisabled = !busy && (suggestMode ? actions === null || noReplyYet : blocked || actions === null)
+
   const onClick = React.useCallback((event?: React.MouseEvent) => {
     // The click that ends a slide on the star only picked the mode.
     if (event !== undefined && slide.endsSlide(event)) return
+    if (isDisabled) return
     dismissOnboarding()
     if (sessionId === undefined || actions === null) return
     if (storeFor(sessionId).phase === 'busy') {
@@ -310,7 +318,7 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
       return
     }
     runImprove(sessionId, draft, actions, t)
-  }, [sessionId, actions, draft, t, slide.endsSlide])
+  }, [sessionId, actions, draft, t, slide.endsSlide, isDisabled])
 
   // The suggestions belong to an empty composer: typing (or sending) closes them. Rechecked when the
   // popover opens too: a reply that lands after the user started typing must not leave it open.
@@ -333,15 +341,12 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   // A message was sent and the agent is replying: the suggestions belong to the reply before it.
   React.useEffect(() => { if (sessionId !== undefined && activity.running) retireSuggestions(sessionId) }, [sessionId, activity.running])
 
-  const noReplyYet = activity.blank || activity.running
   const action = busy
     ? t('buttonTitleBusy')
     : suggestMode
       ? noReplyYet ? t('suggestWaitTitle') : suggestOpen ? t('suggestCloseTitle') : t('suggestTitle')
       : commandOnly ? t('commandOnlyTitle') : split.command !== '' ? t('buttonTitleCommand') : t('buttonTitle')
   const title = modeState.switchable ? action + '\n' + t('starDragHint') : action
-
-  const isDisabled = !busy && (suggestMode ? actions === null || noReplyYet : blocked || actions === null)
 
   // Refined = the composer still holds exactly the text we wrote. Editing or sending
   // the draft changes it, which returns the chip to the star with no extra bookkeeping.
@@ -354,6 +359,14 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   // slide works.
   const starSwitchable = modeState.switchable && !refined
   React.useEffect(() => { if (starSwitchable) claimOnboarding() }, [starSwitchable])
+
+  // Left + right Shift runs the same action as clicking the star (see shortcut.ts). The
+  // listener goes away with the star, so the Revert | Retry | Iterate capsule has no refine
+  // shortcut. It is a refine shortcut only: on an empty composer (the star's next-step
+  // suggestions face) the chord does nothing.
+  const rootRef = React.useRef<HTMLDivElement | null>(null)
+  const onChord = React.useCallback(() => { if (!suggestMode) onClick() }, [suggestMode, onClick])
+  useBothShiftRefine(onChord, !refined, rootRef)
 
   // Revert steps back one version: the refined prompt an Iterate built on, else the draft.
   const onRevert = React.useCallback(() => {
@@ -390,6 +403,7 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   // mode bar instead (see mode.ts); the glyph shows the active mode. The pointer handlers sit on the
   // capsule around the button, which then keeps the pointer for the rest of the slide.
   return React.createElement('div', {
+    ref: rootRef,
     className: 'dip-root',
     'data-busy': busy ? 'true' : 'false',
     'data-mode': modeState.mode,

@@ -14,6 +14,8 @@ dsh plugin --profile web add dsh-smart-prompt
 
 Restart DSH. The ✦ button appears in the composer, just left of Send. No API key is needed: the plugin uses the models you have already set up in DSH.
 
+Verified on DSH **0.2.1-rc.3**: that release changed navigation and draft recovery, not the APIs this plugin uses, so no integration change was needed; the rc.3 Plugins-page path is reflected in the first-use hint.
+
 To uninstall:
 
 ```sh
@@ -36,11 +38,13 @@ dsh plugin --profile web remove dsh-smart-prompt
 
 Click ✦ again while it is working to cancel. If anything goes wrong (no model, timeout, network error), your draft is left untouched and a short error explains why.
 
+**Keyboard:** with the composer focused, press the **left and right Shift keys together** to start the same refinement as clicking ✦. It runs the star's existing click handler, so the mode, busy animation, follow-up questions, cancel-on-second-press and Revert | Retry | Iterate result are unchanged. The chord is ignored outside the composer, on an empty, whitespace-only or command-only draft, while Ctrl/Alt/Cmd is held, during IME composition, and when another key is pressed between the two Shifts. It is a plugin-local chord, not a DSH shortcut: DSH's shortcut registry records one key plus modifiers and cannot express two Shift keys, and DSH `0.2.1-rc.3` already uses **Shift+Tab** to dismiss its command menu, popup selects, drilled panes and dialogs and reserves `Tab`, so the plugin leaves that key alone. On a Windows Chinese IME Shift switches the input mode; if the chord does not reach the page there, click ✦.
+
 Slash commands work too: in `/bugfix <text>` the command stays as is and only the text is rewritten.
 
 ### Modes
 
-Switch the improvement method fast by **holding the ✦ star** in the composer, or choose it in **Settings → Plugins → dsh-smart-prompt**. Both change the same saved setting, so they always agree. Hold the star for a moment (or start sliding it sideways) and a capsule-shaped mode bar opens above it, floating over the page without moving anything. Left to right it shows **Detailed ← Standard → Light**, each with its icon and name, with the active mode under your pointer. Slide to the mode you want and let go: the setting is saved at once. Sliding past either end stays on that end (it does not wrap around); letting go without sliding, or pressing **Esc**, keeps the mode. A click without holding or sliding still improves the draft.
+Switch the improvement method fast by **holding the ✦ star** in the composer, or choose it in **Plugins → View dsh-smart-prompt** (older DSH builds: **Settings → Plugins → dsh-smart-prompt**). Both change the same saved setting, so they always agree. Hold the star for a moment (or start sliding it sideways) and a capsule-shaped mode bar opens above it, floating over the page without moving anything. Left to right it shows **Detailed ← Standard → Light**, each with its icon and name, with the active mode under your pointer. Slide to the mode you want and let go: the setting is saved at once. Sliding past either end stays on that end (it does not wrap around); letting go without sliding, or pressing **Esc**, keeps the mode. A click without holding or sliding still improves the draft.
 
 The star's icon shows the active mode, also after a reload: a stretched star writing on a page for **Detailed**, the usual ✦ for **Standard**, and a lightning bolt for **Light**. While a rewrite runs, each icon has its own animation: the ✦ spins (Standard), the star-pen writes its line on the page again and again (Detailed), and the lightning bolt strikes with a quick double flash (Light).
 
@@ -107,7 +111,7 @@ All model calls of one refine continue a single conversation, so each call start
 
 ## Settings
 
-Open **Settings → Plugins → dsh-smart-prompt** (DSH 0.2 or later).
+Open **Plugins → View dsh-smart-prompt** on DSH 0.2.1-rc.3 (older 0.2 builds: **Settings → Plugins → dsh-smart-prompt**).
 
 | Setting | Options |
 |---|---|
