@@ -24,7 +24,7 @@
 // selects by distance, one mode per 88 px from half a segment, clamped at the ends; DRAG_PX is
 // one segment, so "one drag" below still means "one step".
 //
-// Cases: MS-01..MS-22 star mode + gesture, MS-30..MS-34 clicks, MS-40..MS-48 onboarding,
+// Cases: MS-01..MS-22 star mode + gesture, MS-30..MS-34 clicks, MS-40..MS-49d onboarding,
 // MS-50..MS-51 settings page, MS-60 locales.
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -43,6 +43,8 @@ const CONFIG_FORMS = 'configForms'
 const REMOTE_SESSION = 'remote.session'
 const PRIMITIVES_MODULE = '@deepseek-ai/dsh-client-ui-primitives'
 const MODE_FIELD = 'defaultMode'
+/** Host Config field recording that the first-use window was shown or dismissed (per profile). */
+const ONBOARDING_FIELD = 'onboardingSeen'
 /** Left to right, as on the star (R2). */
 const MODES = ['detailed', 'standard', 'light']
 const DEFAULT_MODE = 'standard'
@@ -172,13 +174,23 @@ function fakeForm(opts = {}) {
   let snap = { status: opts.status ?? 'ready', value, base: {}, user: value === undefined ? {} : { ...value }, revision: 1, writable: opts.writable ?? true }
   const form = {
     write: opts.write ?? 'commit',
+    /** What a write of the onboarding record does: 'commit' (default), 'false' or 'reject'. */
+    onboardingWrite: opts.onboardingWrite ?? 'commit',
     sets: [],
+    onboardingSets: [],
     unsets: [],
     mutates: [],
     held: [],
     getSnapshot: () => snap,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     set(field, next) {
+      // The first-use window's profile record has its own log, so `sets` stays the mode writes.
+      if (field === ONBOARDING_FIELD) {
+        form.onboardingSets.push(next)
+        if (form.onboardingWrite === 'reject') return Promise.reject(new Error('write rejected'))
+        if (form.onboardingWrite === 'false') return Promise.resolve(false)
+        return Promise.resolve().then(() => { form.setValue(field, next); return true })
+      }
       form.sets.push([field, next])
       if (form.write === 'false') return Promise.resolve(false)
       if (form.write === 'reject') return Promise.reject(new Error('write rejected'))
@@ -1017,16 +1029,104 @@ test('MS-47 [State loading -> ready] a star shown while loading opens the window
   assert.equal(overlays.dialogs().length, 1, 'ready + writable while the star is shown')
 })
 
-test('MS-48 [EP storage unavailable] storage methods throwing, or the storage getter throwing: no window; the star still switches', T, async () => {
+test('MS-48 [EP storage unavailable] storage methods throwing, or the storage getter throwing: the window still opens once, recorded in the profile; the star still switches', T, async () => {
   for (const [name, storage] of [['methods throw', throwingStorage()], ['getter throws', STORAGE_GETTER_THROWS]]) {
     const form = fakeForm()
     const env = await boot({ form, storage })
     const live = await mountStar(env)
-    assert.equal((await mountOverlays(env)).dialogs().length, 0, name + ': no onboarding window')
+    assert.equal((await mountOverlays(env)).dialogs().length, 1, name + ': the profile can record it, so it opens')
+    await settle()
+    assert.deepEqual(form.onboardingSets, [true], name + ': recorded in the profile')
     await drag(live, DRAG_PX)
     assertWrites(form, ['light'], name + ': drag still switches')
     assertShows(live, 'light', name)
+    const restart = await boot({ form: fakeForm({ value: form.getSnapshot().value }), storage })
+    await mountStar(restart)
+    assert.equal((await mountOverlays(restart)).dialogs().length, 0, name + ': not again after a restart')
   }
+})
+
+// ---------------------------------------------------------------- onboarding across restarts
+// DSH Web listens on an OS-picked port, so every restart is a new browser origin with EMPTY
+// localStorage. A restart below is therefore a fresh boot with a NEW memoryStorage() and a form
+// holding only what the previous run saved in the profile.
+
+/** A DSH restart: the saved profile values carried over, browser storage empty (a new origin). */
+async function restart(previous) {
+  const form = fakeForm({ value: previous.getSnapshot().value })
+  const env = await boot({ form, storage: memoryStorage() })
+  await mountStar(env)
+  return { form, overlays: await mountOverlays(env) }
+}
+
+/** The first-use window's dismiss controls, each pressed from an open window. */
+const DISMISS_PATHS = [
+  ['Got it', async (overlays) => { await pressButton(overlays.dialogs()[0].findAll((n) => n.type === 'button' && textOf(n).includes(KEY.dismiss))[0]) }],
+  ['close (x)', async (overlays) => { await pressButton(overlays.dialogs()[0].findAll((n) => typeof n.type === 'string' && n.props['aria-label'] === KEY.close)[0]) }],
+  ['star click', async (overlays, live) => { await pressAndClick(live, 0) }],
+]
+
+test('MS-49 [State first ever] a new profile shows the window once and records onboardingSeen in the profile; a restart does not show it', T, async () => {
+  const form = fakeForm()
+  const env = await boot({ form, storage: memoryStorage() })
+  await mountStar(env)
+  const overlays = await mountOverlays(env)
+  assert.equal(overlays.dialogs().length, 1, 'shown on the first ever load')
+  await settle()
+  assert.deepEqual(form.onboardingSets, [true], 'showing it writes onboardingSeen: true to the profile')
+  assert.equal(form.getSnapshot().value[ONBOARDING_FIELD], true)
+  assert.equal(overlays.dialogs().length, 1, 'recording it does not close it')
+  const next = await restart(form)
+  assert.equal(next.overlays.dialogs().length, 0, 'not shown after a restart, even never dismissed')
+  assert.deepEqual(next.form.onboardingSets, [], 'and nothing is written again')
+})
+
+test('MS-49b [State each dismiss path] Got it, close and a star click each persist onboardingSeen (even when the write at opening failed); a restart does not show it', T, async () => {
+  const net = stubFetch()
+  try {
+    for (const [name, dismiss] of DISMISS_PATHS) {
+      const form = fakeForm({ onboardingWrite: 'false' })
+      const env = await boot({ form, storage: memoryStorage() })
+      const live = await mountStar(env)
+      const overlays = await mountOverlays(env)
+      await settle()
+      assert.equal(overlays.dialogs().length, 1, name + ': open')
+      assert.equal(form.getSnapshot().value[ONBOARDING_FIELD], undefined, name + ': the write at opening was refused')
+      form.onboardingWrite = 'commit'
+      await dismiss(overlays, live)
+      await settle()
+      assert.equal(overlays.dialogs().length, 0, name + ': closed')
+      assert.deepEqual(form.onboardingSets, [true, true], name + ': the dismissal writes the record again')
+      assert.equal(form.getSnapshot().value[ONBOARDING_FIELD], true, name + ': saved in the profile')
+      assert.equal((await restart(form)).overlays.dialogs().length, 0, name + ': not shown after a restart')
+    }
+  } finally { net.restore() }
+})
+
+test('MS-49c [State saved] a profile with onboardingSeen: true never renders the window, not even while the form loads (no flash)', T, async () => {
+  const form = fakeForm({ status: 'loading', value: undefined, writable: false })
+  const env = await boot({ form, storage: memoryStorage() })
+  await mountStar(env)
+  const overlays = await mountOverlays(env)
+  let rendered = overlays.dialogs().length
+  await act(() => { form.publish({ status: 'ready', value: { defaultMode: 'standard', [ONBOARDING_FIELD]: true }, writable: true }) })
+  rendered += overlays.dialogs().length
+  await settle()
+  rendered += overlays.dialogs().length
+  assert.equal(rendered, 0, 'never rendered')
+  assert.deepEqual(form.onboardingSets, [], 'nothing written')
+})
+
+test('MS-49d [State migration] a browser that recorded it in localStorage before keeps it closed and copies the record to the profile', T, async () => {
+  const storage = memoryStorage()
+  storage.setItem('dsh-smart-prompt.onboarding-shown', '1')
+  const form = fakeForm()
+  const env = await boot({ form, storage })
+  await mountStar(env)
+  assert.equal((await mountOverlays(env)).dialogs().length, 0, 'not shown')
+  await settle()
+  assert.deepEqual(form.onboardingSets, [true], 'copied to the profile')
+  assert.equal((await restart(form)).overlays.dialogs().length, 0, 'and not shown after a restart on a new origin')
 })
 
 // ================================================================ settings page (R9)

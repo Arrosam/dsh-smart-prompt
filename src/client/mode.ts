@@ -120,10 +120,12 @@ export interface ModeState {
    * one subscription serves both; off without the form.
    */
   readonly autoSuggest: boolean
+  /** The profile records that the first-use window was shown or dismissed (see onboarding.ts). */
+  readonly onboardingSeen: boolean
 }
 
 /** Without the host form the star shows the default mode and cannot switch. */
-const NO_FORM: ModeState = Object.freeze({ mode: DEFAULT_MODE, switchable: false, autoSuggest: DEFAULT_AUTO_SUGGEST })
+const NO_FORM: ModeState = Object.freeze({ mode: DEFAULT_MODE, switchable: false, autoSuggest: DEFAULT_AUTO_SUGGEST, onboardingSeen: false })
 
 let form: ModeForm | null = null
 /** The mode the latest slide wrote, until that write settles; `token` tells that write apart. */
@@ -143,9 +145,11 @@ function refresh(): void {
       mode: pending !== null ? pending.mode : isOneOf(saved, MODE_VALUES) ? saved : DEFAULT_MODE,
       switchable: snapshot.status === FORM_READY && snapshot.writable === true,
       autoSuggest: typeof auto === 'boolean' ? auto : DEFAULT_AUTO_SUGGEST,
+      onboardingSeen: value[FIELD.onboardingSeen] === true,
     }
   }
-  if (next.mode === state.mode && next.switchable === state.switchable && next.autoSuggest === state.autoSuggest) return
+  if (next.mode === state.mode && next.switchable === state.switchable && next.autoSuggest === state.autoSuggest
+    && next.onboardingSeen === state.onboardingSeen) return
   state = next
   for (const listener of listeners) {
     try { listener() } catch { /* one bad subscriber must not stop the rest */ }
@@ -201,6 +205,31 @@ function selectMode(next: Mode): void {
   } catch {
     settle()
   }
+}
+
+/**
+ * Record in the profile that the first-use window was shown or dismissed, through the same entry
+ * form as the mode, so it survives restarts (see onboarding.ts). Nothing is written when the profile
+ * already says so or cannot be written.
+ *
+ * @returns whether the profile now records it or a write that should record it was sent.
+ */
+export function recordOnboardingSeen(): boolean {
+  const target = form
+  if (state.onboardingSeen) return true
+  if (target === null || !state.switchable) return false
+  try {
+    // A refused or failed write is caught here; the window still closes for this page load.
+    void target.set(FIELD.onboardingSeen, true).catch(() => {})
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Whether the profile records that the first-use window was shown or dismissed. */
+export function onboardingSeenInProfile(): boolean {
+  return state.onboardingSeen
 }
 
 function subscribe(listener: () => void): () => void {

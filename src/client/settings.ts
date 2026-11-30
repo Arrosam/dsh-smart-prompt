@@ -39,6 +39,8 @@ export const FIELD = {
   stardeaRounds: 'stardeaRounds',
   stardeaWeb: 'stardeaWebSearch',
   autoSuggest: 'autoSuggest',
+  /** The first-use window was shown or dismissed (see onboarding.ts); no settings-page row. */
+  onboardingSeen: 'onboardingSeen',
 } as const
 
 /** Bounds and placeholder of one whole-number field; must match the host Config schema. */

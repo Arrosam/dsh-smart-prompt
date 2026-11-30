@@ -127,6 +127,11 @@ export const Config = z.object({
   stardeaRounds: z.natural().max(MAX_STARDEA_ROUNDS).default(DEFAULT_STARDEA_ROUNDS).volatile(),
   stardeaWebSearch: z.boolean().default(DEFAULT_STARDEA_WEB_SEARCH).volatile(),
   autoSuggest: z.boolean().default(DEFAULT_AUTO_SUGGEST).volatile(),
+  // Not a settings-page field: the client records here that the first-use window was shown or
+  // dismissed. Volatile so the browser may write it through the same entry form as the mode; kept
+  // in the profile because browser storage is per origin and the DSH Web origin's port changes on
+  // every launch, which brought the window back after each restart.
+  onboardingSeen: z.boolean().default(false).volatile(),
   reasoningEffort: z.string().default(DEFAULTS.reasoningEffort),
   logFailures: z.boolean().default(DEFAULTS.logFailures),
 })

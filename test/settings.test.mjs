@@ -13,6 +13,14 @@ test('the settings-page fields are volatile, everything else stays file-only', (
   assert.equal(typeof resolved.timeoutMs, 'number', 'tuning fields are not on the settings page')
 })
 
+test('onboardingSeen is a volatile profile field defaulting to false, so the client can record the first-use window', () => {
+  const resolved = Config({})
+  assert.equal(typeof resolved.onboardingSeen?.get, 'function', 'writable through the entry form like defaultMode')
+  assert.equal(resolved.onboardingSeen.get(), false, 'a new profile has not seen it')
+  assert.equal(Config({ onboardingSeen: true }).onboardingSeen.get(), true, 'a saved record survives the schema')
+  assert.throws(() => Config({ onboardingSeen: 'yes' }), 'only a boolean')
+})
+
 test('settings defaults: standard mode, conversation model, no dedicated route', () => {
   assert.deepEqual(readLiveSettings(Config({})), {
     mode: 'standard', modelSource: 'conversation', provider: '', model: '', reasoningEffort: '', maxQuestions: 5,

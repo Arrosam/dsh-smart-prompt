@@ -81,6 +81,8 @@ const OVERLAY_SLOT = 'conversation.input.overlay'
 const CONFIG_FORMS = 'configForms'
 const REMOTE_SESSION = 'remote.session'
 const MODE_FIELD = 'defaultMode'
+/** Host Config field recording that the first-use window was shown or dismissed (per profile). */
+const ONBOARDING_FIELD = 'onboardingSeen'
 /** Left to right on the star and in the bar. */
 const MODES = ['detailed', 'standard', 'light']
 const DEFAULT_MODE = 'standard'
@@ -229,13 +231,23 @@ function fakeForm(opts = {}) {
   let snap = { status: opts.status ?? 'ready', value, base: {}, user: value === undefined ? {} : { ...value }, revision: 1, writable: opts.writable ?? true }
   const form = {
     write: opts.write ?? 'commit',
+    /** What a write of the onboarding record does: 'commit' (default), 'false' or 'reject'. */
+    onboardingWrite: opts.onboardingWrite ?? 'commit',
     sets: [],
+    onboardingSets: [],
     unsets: [],
     mutates: [],
     held: [],
     getSnapshot: () => snap,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
     set(field, next) {
+      // The first-use window's profile record has its own log, so `sets` stays the mode writes.
+      if (field === ONBOARDING_FIELD) {
+        form.onboardingSets.push(next)
+        if (form.onboardingWrite === 'reject') return Promise.reject(new Error('write rejected'))
+        if (form.onboardingWrite === 'false') return Promise.resolve(false)
+        return Promise.resolve().then(() => { form.setValue(field, next); return true })
+      }
       form.sets.push([field, next])
       if (form.write === 'false') return Promise.resolve(false)
       if (form.write === 'reject') return Promise.reject(new Error('write rejected'))

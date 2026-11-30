@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fixed: the "Hold the star to switch modes" window came back after every restart**: whether you had seen it was kept only in the browser's `localStorage`, which belongs to one origin. DSH's Web GUI gets a new port at every launch, so each restart was a new origin with empty storage, and the window showed again. It's now saved in your DSH profile, as the plugin's `onboardingSeen` setting, through the same path as the mode. It's saved when the window opens and again when you close it with **Got it**, ×, or a click on the star. If you already dismissed it in a browser that still has the old record, that record is copied to your profile, so you won't see the window again.
+
 ## 1.3.0
 
 - **Iterate**: the button after a rewrite is now **Revert | Retry | Iterate**. **Iterate** rewrites the rewritten prompt again, with the method that made it, so each pass builds on the last. **Revert** now steps back one version per click (each earlier rewrite, then your original draft), and **Retry** redoes the latest step from the version before it. If an Iterate fails, the version it started from stays in the composer with its buttons.
