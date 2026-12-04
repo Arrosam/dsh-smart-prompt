@@ -11,7 +11,7 @@ import { splitCommand } from '../command.js'
 import type { TFn } from './components.js'
 import { ENDPOINT, isAbort, postJson, type AnswerBody, type ApiResponse, type Endpoint } from './api.js'
 import { isOneOf, MODE_VALUES, type Mode } from '../settings-fields.js'
-import { clear, closeAsk, notify, storeFor, type AskNotice, type AskQuestion, type AskRun, type Idea, type InputActionsFace } from './store.js'
+import { clear, closeAsk, notify, storeFor, type AskNotice, type AskQuestion, type AskRun, type DraftBaseline, type Idea, type InputActionsFace } from './store.js'
 
 /** `kind` of the pending interaction the follow-up panel is published as. */
 export const FOLLOW_UP_KIND = 'dsh-smart-prompt-follow-up'
@@ -120,7 +120,7 @@ function cancelAsk(sessionId: string, t: TFn): Promise<void> {
 }
 
 /** Show the follow-up panel for a refine the host keeps waiting until it is answered. */
-function openAsk(sessionId: string, reply: { runId: string; questions: { id: string; question: string }[] }, actions: InputActionsFace, t: TFn): void {
+function openAsk(sessionId: string, reply: { runId: string; questions: { id: string; question: string }[] }, t: TFn): void {
   const publish = publisher
   if (publish === null) {
     // The seat went away while the request ran (plugin teardown): nothing can answer.
@@ -131,7 +131,6 @@ function openAsk(sessionId: string, reply: { runId: string; questions: { id: str
   const run: AskRun = {
     runId: reply.runId,
     questions: reply.questions.map(({ id, question }) => ({ id, question, ideas: [], selected: new Set<string>(), custom: '', pending: false, notice: null })),
-    actions,
     stardea: new AbortController(),
     unpublish: () => {},
   }
@@ -151,29 +150,60 @@ function openAsk(sessionId: string, reply: { runId: string; questions: { id: str
 }
 
 /** Apply one refine reply: `/improve` and `/answer` answer in the same shapes. */
-function settle(sessionId: string, data: ApiResponse, actions: InputActionsFace, t: TFn): void {
+function settle(sessionId: string, data: ApiResponse, t: TFn): void {
   if (data.ok === true && typeof data.text === 'string' && data.text !== '') {
     const latest = storeFor(sessionId)
     latest.enhanced = data.text
     latest.meta = data.meta !== undefined ? data.meta : null
-    latest.phase = 'done'
+    latest.phase = 'pending'
     latest.controller = null
-    actions.setDraft(data.text)
     notify(sessionId)
     return
   }
   const ask = data.ok === true ? parseAsk(data.ask) : null
-  if (ask !== null) openAsk(sessionId, ask, actions, t)
+  if (ask !== null) openAsk(sessionId, ask, t)
   else fail(sessionId, failureText(data, t))
 }
 
-/** Send one refine request and apply its reply; aborting `controller` cancels the refine. */
-async function send(sessionId: string, controller: AbortController, endpoint: Endpoint, body: unknown, actions: InputActionsFace, t: TFn): Promise<void> {
+/** Settle only the current request, including when a transport replies after cancellation. */
+async function send(sessionId: string, controller: AbortController, endpoint: Endpoint, body: unknown, t: TFn): Promise<void> {
   try {
-    settle(sessionId, await postJson(endpoint, body, controller.signal), actions, t)
+    const data = await postJson(endpoint, body, controller.signal)
+    if (storeFor(sessionId).controller !== controller || controller.signal.aborted) {
+      if (storeFor(sessionId).controller === controller) fail(sessionId, t('err_ABORTED'))
+      return
+    }
+    settle(sessionId, data, t)
   } catch (error) {
-    fail(sessionId, transportFailureText(error, t))
+    if (storeFor(sessionId).controller === controller) fail(sessionId, transportFailureText(error, t))
   }
+}
+
+/** Save a comparison point without keeping a detached composer's actions alive. */
+export function draftBaseline(text: string, revision: number | undefined, attachmentIds: readonly string[], actions: InputActionsFace | null): DraftBaseline {
+  return { text, revision, attachmentIds: [...attachmentIds], owner: revision !== undefined && actions !== null ? new WeakRef(actions) : undefined }
+}
+
+/** A recreated shell has a new revision counter, so compare its restored text. */
+export function draftMatches(baseline: DraftBaseline | null, text: string, revision: number | undefined, attachmentIds: readonly string[], actions: InputActionsFace | null): boolean {
+  return baseline !== null && baseline.text === text
+    && baseline.attachmentIds.length === attachmentIds.length
+    && baseline.attachmentIds.every((id, index) => id === attachmentIds[index])
+    && (baseline.owner?.deref() !== actions || baseline.revision === revision)
+}
+
+/** Apply through the committed composer only. A click explicitly permits replacing an edited draft. */
+export function applyRefine(sessionId: string, text: string, revision: number | undefined, actions: InputActionsFace, explicit = false): void {
+  const state = storeFor(sessionId)
+  if (state.phase !== 'pending' || state.actions !== actions) return
+  const liveRevision = actions.captureInsertion?.().draftRev
+  if (revision !== undefined && liveRevision !== undefined && revision !== liveRevision) return
+  const unchanged = draftMatches(state.baseline, text, revision, state.attachmentIds, actions)
+  if (!unchanged && !explicit) return
+  state.phase = 'done'
+  state.baseline = null
+  actions.setDraft(state.enhanced)
+  notify(sessionId)
 }
 
 /** How a refine relates to the ones before it. */
@@ -188,20 +218,20 @@ export interface RefineOptions {
 }
 
 /**
- * Send one draft to the host and write the result into the composer.
+ * Send one draft to the host and hold the result for the mounted composer.
  *
  * Shared by the composer button, Iterate and both Retries, so all follow the same state
- * transitions: busy -> done (draft replaced, `backup` keeps `text`), busy -> error (draft
+ * transitions: busy -> pending (result ready to apply), busy -> error (draft
  * untouched), or busy with the follow-up panel open, which continues the refine through
  * {@link submitAsk}. A slash-command draft with no body is ignored.
  *
  * @param sessionId - the session whose composer is rewritten.
  * @param text - the draft to enhance; becomes the Revert target.
- * @param actions - composer actions used to write the result.
+ * @param baseline - composer draft that may be replaced automatically.
  * @param t - localized copy lookup for failure messages.
  * @param options - the mode to ask for, and whether the Iterate trail stays.
  */
-export function runImprove(sessionId: string, text: string, actions: InputActionsFace, t: TFn, options: RefineOptions = {}): void {
+export function runImprove(sessionId: string, text: string, baseline: DraftBaseline | null, t: TFn, options: RefineOptions = {}): void {
   if (splitCommand(text).body === '') return
   const mode = options.mode ?? null
   const current = storeFor(sessionId)
@@ -210,6 +240,7 @@ export function runImprove(sessionId: string, text: string, actions: InputAction
   current.phase = 'busy'
   current.error = null
   current.backup = text
+  current.baseline = baseline
   current.mode = mode
   if (options.keepTrail !== true) current.trail = []
   current.meta = null
@@ -228,7 +259,7 @@ export function runImprove(sessionId: string, text: string, actions: InputAction
       if (attachmentIds.length > 0 && serialize !== null) attachments = await serialize(attachmentIds)
     } catch {
       // Typically a file still uploading: refining without it would ignore what the user attached.
-      fail(sessionId, controller.signal.aborted ? t('err_ABORTED') : t('err_ATTACHMENTS'))
+      if (current.controller === controller) fail(sessionId, controller.signal.aborted ? t('err_ABORTED') : t('err_ATTACHMENTS'))
       return
     }
     // Without a mode the host reads it from the plugin settings page.
@@ -238,7 +269,7 @@ export function runImprove(sessionId: string, text: string, actions: InputAction
       ...(mode !== null ? { mode } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(publisher !== null ? { interactive: true } : {}),
-    }, actions, t)
+    }, t)
   })()
 }
 
@@ -247,9 +278,10 @@ export function runImprove(sessionId: string, text: string, actions: InputAction
  * started from, in the mode it asked for, keeping the Iterate trail. After an Iterate that text is
  * the previous refined version, so Retry regenerates the step Revert would undo (user decision).
  */
-export function retryRefine(sessionId: string, actions: InputActionsFace, t: TFn): void {
+export function retryRefine(sessionId: string, t: TFn, baseline?: DraftBaseline): void {
   const current = storeFor(sessionId)
-  runImprove(sessionId, current.backup, actions, t, { mode: current.mode, keepTrail: true })
+  // The failure bubble retries the old request, so an edit made after that request is still a conflict.
+  runImprove(sessionId, current.backup, baseline ?? current.baseline, t, { mode: current.mode, keepTrail: true })
 }
 
 /**
@@ -279,6 +311,7 @@ function restoreVersion(sessionId: string): string | null {
   current.enhanced = previous.enhanced
   current.meta = previous.meta
   current.mode = previous.mode
+  current.baseline = null
   current.phase = 'done'
   current.error = null
   current.controller = null
@@ -301,9 +334,9 @@ export function expireFailure(sessionId: string): void {
  * decision). The current version joins the trail Revert steps back through. After a failed Iterate
  * it tries that Iterate again.
  */
-export function iterateRefine(sessionId: string, actions: InputActionsFace, t: TFn): void {
+export function iterateRefine(sessionId: string, baseline: DraftBaseline, t: TFn): void {
   if (failedIterate(sessionId)) {
-    retryRefine(sessionId, actions, t)
+    retryRefine(sessionId, t, baseline)
     return
   }
   const current = storeFor(sessionId)
@@ -313,7 +346,7 @@ export function iterateRefine(sessionId: string, actions: InputActionsFace, t: T
   const mode = isOneOf(made, MODE_VALUES) ? made : current.mode
   const version = { backup: current.backup, enhanced: current.enhanced, meta: current.meta, mode: current.mode }
   current.trail = [...current.trail, version]
-  runImprove(sessionId, version.enhanced, actions, t, { mode, keepTrail: true })
+  runImprove(sessionId, version.enhanced, baseline, t, { mode, keepTrail: true })
 }
 
 /**
@@ -381,7 +414,7 @@ function sendAnswers(sessionId: string, pick: (run: AskRun) => AnswerBody[], t: 
   const controller = new AbortController()
   state.controller = controller
   notify(sessionId)
-  void send(sessionId, controller, ENDPOINT.answer, { runId: run.runId, answers }, run.actions, t)
+  void send(sessionId, controller, ENDPOINT.answer, { runId: run.runId, answers }, t)
 }
 
 /** Submit the panel's answers. */

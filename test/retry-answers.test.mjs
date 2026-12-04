@@ -468,7 +468,7 @@ test('RB-02 [EP network] a rejected fetch also offers Retry', async () => {
   } finally { net.restore() }
 })
 
-test('RB-03 [State error->busy->done] Retry re-sends the original draft and session, goes busy, then writes the result', async () => {
+test('RB-03 [State error->busy->pending->done] Retry re-sends the original draft and waits for Apply when the draft changed', async () => {
   const env = await bootClient()
   const net = stubFetch([failReply, 'hold'])
   try {
@@ -494,7 +494,12 @@ test('RB-03 [State error->busy->done] Retry re-sends the original draft and sess
 
     await TestRenderer.act(async () => { net.held[0](okReply()) })
     await live.flush()
-    assert.deepEqual(live.written, [REWRITTEN], 'setDraft receives the rewrite')
+    assert.equal(live.draft, ORIGINAL + ' 另外加日志', 'Retry preserves the edited draft')
+    assert.deepEqual(live.written, [], 'no automatic write on conflict')
+    assert.equal(live.bubble()[0].props['data-kind'], 'pending')
+    const apply = live.button.root.findByProps({ className: 'dip-apply' })
+    await TestRenderer.act(async () => { apply.props.onClick(clickEvent()) })
+    assert.deepEqual(live.written, [REWRITTEN], 'setDraft receives the rewrite only after Apply')
     const bubble = live.bubble()
     assert.equal(bubble[0].props['data-kind'], 'done')
     assert.equal(live.retry().length, 0, 'the success bubble has no Retry button')

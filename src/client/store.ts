@@ -11,6 +11,15 @@ import type { Mode } from '../settings-fields.js'
 /** Minimal composer action face the plugin uses. */
 export interface InputActionsFace {
   setDraft(text: string): void
+  captureInsertion?(): { draftRev: number }
+}
+
+/** Comparison point for a rewrite. Revisions belong only to the shell that issued them. */
+export interface DraftBaseline {
+  text: string
+  revision: number | undefined
+  attachmentIds: readonly string[]
+  owner: WeakRef<InputActionsFace> | undefined
 }
 
 /** Serializes the composer's draft attachments (by id) to their wire form. */
@@ -77,8 +86,6 @@ export interface AskQuestion {
 export interface AskRun {
   readonly runId: string
   readonly questions: readonly AskQuestion[]
-  /** The composer face the refine writes its result with (the one it started with). */
-  readonly actions: InputActionsFace
   /**
    * Aborts this run's Stardea requests when the panel closes: their ideas would have nowhere
    * to show, and the host should not keep extending the refine's conversation for them.
@@ -132,7 +139,9 @@ export interface RefineVersion {
 
 /** Per-session state. */
 export interface SessionState {
-  phase: 'idle' | 'busy' | 'done' | 'error'
+  phase: 'idle' | 'busy' | 'pending' | 'done' | 'error'
+  /** Draft that may be replaced automatically, independent of the text sent to the model. */
+  baseline: DraftBaseline | null
   /** The text this refine started from: the draft, or the refined version an Iterate built on. */
   backup: string
   /**
@@ -142,13 +151,13 @@ export interface SessionState {
   mode: Mode | null
   /** The refines Iterate built on, oldest first; Revert steps back through them one per click. */
   trail: RefineVersion[]
-  /** The text we wrote into the composer. */
+  /** The successful rewrite, held in the session before it is written into the composer. */
   enhanced: string
   meta: Meta | null
   error: string | null
   /** Set while a request is in flight so the button can cancel it. */
   controller: AbortController | null
-  /** Captured from the button's slot props; Revert/Retry reuse it to write the draft. */
+  /** The mounted composer actions, cleared when its slot unmounts. */
   actions: InputActionsFace | null
   /**
    * The composer's attachment ids and their serializer, captured like `actions` so every
@@ -176,7 +185,7 @@ const states = new Map<string, SessionState>()
 const listeners = new Map<string, Set<() => void>>()
 
 function fresh(): SessionState {
-  return { phase: 'idle', backup: '', mode: null, trail: [], enhanced: '', meta: null, error: null, controller: null, actions: null, attachmentIds: [], serialize: null, doneBubbleOwner: null, ask: null,
+  return { phase: 'idle', baseline: null, backup: '', mode: null, trail: [], enhanced: '', meta: null, error: null, controller: null, actions: null, attachmentIds: [], serialize: null, doneBubbleOwner: null, ask: null,
     suggest: { suggestions: [], key: '', current: false, open: false, dismissedKey: '', controller: null, generating: false, error: null } }
 }
 
@@ -231,6 +240,7 @@ export function clear(sessionId: string, phase: 'idle' | 'error' = 'idle', error
   state.phase = phase
   state.error = error
   state.backup = ''
+  state.baseline = null
   state.mode = null
   state.trail = []
   state.enhanced = ''

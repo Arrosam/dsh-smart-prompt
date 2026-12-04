@@ -68,6 +68,8 @@ No preview-and-compare panel, no voice input, no self-updater, no multi-stage LL
 
 **Keyboard:** Press left and right Shift together by default. In **Plugins → View dsh-smart-prompt → Improve prompt shortcut**, record and save a new combination to replace the default. Clear and save to disable the shortcut, or restore the default from the same row. Recording accepts Ctrl, Alt, or Command plus a letter or digit, with optional Shift. When the composer or star has focus, the shortcut acts like clicking ✦ to improve a draft or toggle next-step suggestions.
 
+**Switching sessions:** The result stays with the session where you requested it. When you return, it fills in automatically if the draft text and attachments are unchanged. If they changed, choose **Apply improved prompt** to replace it, or **Discard** to keep it. You still send the prompt yourself.
+
 ### Usage examples
 
 Real input → output pairs (rows 1–4 were produced by a real model on this machine, rows 3 and 4 before Standard asked follow-up questions one at a time, see *Real measured examples*; the last two are documented behaviours):

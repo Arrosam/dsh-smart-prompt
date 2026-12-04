@@ -139,14 +139,14 @@ export const css = [
   '.dip-root[data-armed="true"]{border-color:' + ARMED_RIM + '}',
 
   /* ---------- the improve action ---------- */
-  '.dip-btn,.dip-revert,.dip-retry,.dip-iterate{display:inline-flex;align-items:center;justify-content:center;gap:5px;',
+  '.dip-btn,.dip-revert,.dip-retry,.dip-iterate,.dip-apply{display:inline-flex;align-items:center;justify-content:center;gap:5px;',
   'height:100%;box-sizing:border-box;border:0;outline:none;background:transparent;color:inherit;cursor:pointer;',
   'font:inherit;font-size:12px;line-height:1;white-space:nowrap;transition:background-color .15s,color .15s}',
   '.dip-btn{padding:0 12px}',
-  '.dip-revert,.dip-retry,.dip-iterate{padding:0 10px}',
-  '.dip-btn:hover:not(:disabled),.dip-revert:hover,.dip-retry:hover,.dip-iterate:hover{background:' + HOVER_BG + ';color:var(--dsw-alias-label-primary)}',
-  '.dip-btn:focus-visible,.dip-revert:focus-visible,.dip-retry:focus-visible,.dip-iterate:focus-visible{box-shadow:' + FOCUS_RING + '}',
-  '.dip-btn:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}',
+  '.dip-revert,.dip-retry,.dip-iterate,.dip-apply{padding:0 10px}',
+  '.dip-btn:hover:not(:disabled),.dip-revert:hover,.dip-retry:hover,.dip-iterate:hover,.dip-apply:hover:not(:disabled){background:' + HOVER_BG + ';color:var(--dsw-alias-label-primary)}',
+  '.dip-btn:focus-visible,.dip-revert:focus-visible,.dip-retry:focus-visible,.dip-iterate:focus-visible,.dip-apply:focus-visible{box-shadow:' + FOCUS_RING + '}',
+  '.dip-btn:disabled,.dip-apply:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}',
   '.dip-icon{width:14px;height:14px;flex:none;display:block}',
   '.dip-capsule-icon{display:block;flex:none}',
 
@@ -389,7 +389,7 @@ export const css = [
 
   /* ---------- motion preferences ---------- */
   '@media (prefers-reduced-motion: reduce){',
-  '.dip-icon,.dip-slide,.dip-slide-thumb,.dip-slide-seg,.dip-btn,.dip-revert,.dip-retry,.dip-iterate,.dip-bar,.dip-bar-retry,.dip-idea,.dip-ask-btn,.dip-stardea,.dip-onboard,',
+  '.dip-icon,.dip-slide,.dip-slide-thumb,.dip-slide-seg,.dip-btn,.dip-revert,.dip-retry,.dip-iterate,.dip-apply,.dip-bar,.dip-bar-retry,.dip-idea,.dip-ask-btn,.dip-stardea,.dip-onboard,',
   '.dip-root,.dip-rays,.dip-ray,.dip-suggest,.dip-suggest-item,.dip-suggest-item[data-loading="true"],',
   '.dip-stardea-glyph,.dip-stardea-star,.dip-stardea-rays,.dip-glyph-pen,.dip-glyph-ink{animation:none!important;transition-duration:.01ms!important}',
   '}',

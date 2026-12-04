@@ -115,13 +115,35 @@ const advance = (env, ms) => act(() => { env.clock.advance(ms) })
 function host(env) {
   const drafts = new Map()
   const draftOf = (sid) => (drafts.has(sid) ? drafts.get(sid) : ORIGINAL)
-  const actionsFor = new Map()
-  const actions = (sid) => {
-    if (!actionsFor.has(sid)) actionsFor.set(sid, { setDraft: (text) => { drafts.set(sid, text) } })
-    return actionsFor.get(sid)
+  const shells = new Map()
+  const writes = []
+  const phases = new Map()
+  const attachments = new Map()
+  const shellFor = (sid) => {
+    if (!shells.has(sid)) {
+      const shell = { disposed: false, revision: 0 }
+      shell.actions = {
+        captureInsertion: () => ({ draftRev: shell.revision }),
+        setDraft: (text) => {
+          writes.push({ sid, text, disposed: shell.disposed, shell })
+          if (shell.disposed) return
+          drafts.set(sid, text)
+          shell.revision += 1
+        },
+      }
+      shells.set(sid, shell)
+    }
+    return shells.get(sid)
   }
-  const buttonProps = (sid) => ({ sessionId: sid, useInput: (sel) => sel({ draft: draftOf(sid), phase: 'plain' }), inputActions: actions(sid), t })
-  const h = { drafts, draftOf, button: null, bar: null, sid: null, barKey: 0 }
+  const buttonProps = (sid) => ({
+    sessionId: sid,
+    useInput: (sel) => sel({ draft: draftOf(sid), draftRev: shellFor(sid).revision, phase: phases.get(sid) ?? 'plain', attachmentIds: attachments.get(sid) }),
+    inputActions: shellFor(sid).actions,
+    t,
+  })
+  const h = { drafts, draftOf, button: null, bar: null, sid: null, barKey: 0, writes, shellFor, phases, attachments }
+  h.dispose = (sid) => { shellFor(sid).disposed = true; shells.delete(sid) }
+  h.edit = (sid, text) => { drafts.set(sid, text); shellFor(sid).revision += 1 }
 
   h.mountButton = async (sid) => { await act(() => { h.button = TestRenderer.create(React.createElement(env.button, buttonProps(sid))) }) }
   h.rerenderButton = async (sid) => { await act(() => { h.button.update(React.createElement(env.button, buttonProps(sid))) }) }
@@ -353,7 +375,7 @@ test('SN-06 [State] a new click after Revert, with the overlay kept from navigat
   } finally { net.restore() }
 })
 
-test('SN-07 [State] a new refine that finishes while A is away is shown on return, once', async () => {
+test('SN-07 [State] a Retry that finishes while A is away fills the new composer on return, once', async () => {
   const env = await bootClient()
   const net = stubFetch([okReply(), 'hold'])
   try {
@@ -362,17 +384,122 @@ test('SN-07 [State] a new refine that finishes while A is away is shown on retur
     await advance(env, DONE_HIDE_MS + EXIT_SETTLE_MS)
     await h.rerenderButton(A)
     await act(() => { h.capsule('dip-retry')[0].props.onClick() })
-    // Leave before the reply lands: nobody observes this success yet.
+    const oldShell = h.shellFor(A)
     await h.navigate.remount.leave()
+    h.dispose(A)
+    await h.open(B)
     assert.equal(net.held.length, 1, 'the retry is in flight')
     await act(() => { net.held[0](okReply(RETRIED, 3300)()) })
     await flush()
-    assert.equal(h.draftOf(A), RETRIED)
+    assert.equal(h.draftOf(A), REWRITTEN, 'the detached composer is untouched')
+    assert.equal(h.draftOf(B), ORIGINAL, 'the active session is untouched')
+    assert.equal(h.writes.length, 1, 'no write attempt was made while A was away')
+    await h.unmountAll()
     await h.navigate.remount.back(A)
+    assert.equal(h.draftOf(A), RETRIED)
+    assert.equal(h.writes.length, 2, 'exactly one new write')
+    assert.notEqual(h.writes[1].shell, oldShell, 'the write uses the recreated composer')
     assert.equal(h.active('done').length, 1, 'the first mount observing the new success shows it')
     await h.navigate.remount.leave()
     await h.navigate.remount.back(A)
     await assertNoDoneBubbleStays(env, h, 'second return')
+  } finally { net.restore() }
+})
+
+for (const decision of ['apply', 'discard']) {
+  test(`SN-07b a result conflicts with an edited draft on return and waits for ${decision}`, async () => {
+    const env = await bootClient()
+    const net = stubFetch(['hold'])
+    const latest = 'A newer draft that must be kept'
+    try {
+      const h = host(env)
+      await h.open(A)
+      await h.click()
+      assert.equal(net.held.length, 1)
+      await h.unmountAll()
+      h.dispose(A)
+      h.edit(A, latest)
+      await h.open(B)
+      await act(() => { net.held[0](okReply()()) })
+      assert.equal(h.writes.length, 0)
+      assert.equal(h.capsule('dip-apply').length, 0, 'B does not see the action')
+      await h.unmountAll()
+      await h.open(A)
+      assert.equal(h.draftOf(A), latest)
+      assert.equal(h.writes.length, 0)
+      assert.equal(h.active('done').length, 0, 'result ready is not a successful fill')
+      assert.equal(h.active('pending').length, 1, 'the result is visibly marked as pending')
+      const apply = h.capsule('dip-apply')[0]
+      assert.ok(apply, 'A offers an explicit Apply action')
+      if (decision === 'apply') {
+        await act(() => apply.props.onClick())
+        assert.equal(h.draftOf(A), REWRITTEN)
+        assert.equal(h.writes.length, 1)
+        assert.equal(h.writes[0].sid, A)
+      } else {
+        await act(() => h.capsule('dip-revert')[0].props.onClick())
+        assert.equal(h.draftOf(A), latest)
+        assert.equal(h.writes.length, 0)
+      }
+      assert.equal(net.sent.length, 1, 'applying or discarding makes no new request')
+      assert.equal(h.capsule('dip-apply').length, 0)
+      await h.unmountAll()
+    } finally { net.restore() }
+  })
+}
+
+test('SN-07c a same-shell edit back to the old text still requires explicit Apply', async () => {
+  const env = await bootClient()
+  const net = stubFetch(['hold'])
+  try {
+    const h = host(env)
+    await h.open(A)
+    await h.click()
+    h.edit(A, 'new text')
+    h.edit(A, ORIGINAL)
+    await h.rerenderButton(A)
+    await act(() => { net.held[0](okReply()()) })
+    assert.equal(h.draftOf(A), ORIGINAL)
+    assert.equal(h.writes.length, 0)
+    assert.equal(h.capsule('dip-apply').length, 1)
+    await h.unmountAll()
+  } finally { net.restore() }
+})
+
+test('SN-07d a completed request waits until a temporarily frozen draft can be changed', async () => {
+  const env = await bootClient()
+  const net = stubFetch(['hold'])
+  try {
+    const h = host(env)
+    await h.open(A)
+    await h.click()
+    h.phases.set(A, 'submitting')
+    await h.rerenderButton(A)
+    await act(() => { net.held[0](okReply()()) })
+    assert.equal(h.writes.length, 0)
+    h.phases.set(A, 'plain')
+    await h.rerenderButton(A)
+    assert.equal(h.draftOf(A), REWRITTEN)
+    assert.equal(h.writes.length, 1)
+    await h.unmountAll()
+  } finally { net.restore() }
+})
+
+test('SN-07e changing attachments without a text revision also requires explicit Apply', async () => {
+  const env = await bootClient()
+  const net = stubFetch(['hold'])
+  try {
+    const h = host(env)
+    h.attachments.set(A, ['old-image'])
+    await h.open(A)
+    await h.click()
+    h.attachments.set(A, ['new-image'])
+    await h.rerenderButton(A)
+    await act(() => { net.held[0](okReply()()) })
+    assert.equal(h.draftOf(A), ORIGINAL)
+    assert.equal(h.writes.length, 0)
+    assert.equal(h.capsule('dip-apply').length, 1)
+    await h.unmountAll()
   } finally { net.restore() }
 })
 

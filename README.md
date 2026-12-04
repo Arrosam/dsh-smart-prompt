@@ -40,6 +40,8 @@ Click ✦ again while it is working to cancel. If anything goes wrong (no model,
 
 Press the **left and right Shift keys together** to use the default shortcut. To change it, go to **Plugins → View dsh-smart-prompt → Improve prompt shortcut**, then record and save a new key combination. Clear the shortcut and save to disable it, or choose **Restore default** and save to bring it back. You can record a letter or digit with at least one of Ctrl, Alt, or Command, plus Shift if you like. With the composer or star focused, the shortcut works like clicking ✦. It improves a draft or toggles next-step suggestions when the composer is empty.
 
+If you switch sessions, the improved prompt stays in the session where you started the rewrite. When you return, the result fills in automatically if the draft text and attachments are unchanged. If either has changed, click **Apply improved prompt** to replace the draft text or **Discard** to keep your current draft. Send the prompt yourself when you're ready.
+
 Slash commands work too: in `/bugfix <text>` the command stays as is and only the text is rewritten.
 
 ### Modes

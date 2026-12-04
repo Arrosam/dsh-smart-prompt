@@ -11,10 +11,10 @@ import { DEFAULT_MODE, type Mode } from '../settings-fields.js'
 import { MODE_ORDER, SLIDE, useModeSlide, useModeState, type SlideBarView } from './mode.js'
 import { hostModule } from './host-modules.js'
 import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboarding.js'
-import { cancelRefine, expireFailure, failedIterate, iterateRefine, retryRefine, revertRefine, runImprove } from './refine.js'
+import { applyRefine, cancelRefine, draftBaseline, draftMatches, expireFailure, failedIterate, iterateRefine, retryRefine, revertRefine, runImprove } from './refine.js'
 import { useRefineShortcut } from './shortcut.js'
 import { MODE_COPY } from './settings.js'
-import { storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
+import { clear, storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
 import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, doubtSuggestions, pickSuggestion, requestMoreSuggestions, retireSuggestions } from './suggest.js'
 import { SUGGEST_COLUMNS, SUGGEST_RAYS } from './styles.js'
 
@@ -62,6 +62,7 @@ const STROKE_ICON_PATH = {
   retry: 'M10.2 6A4.2 4.2 0 1 1 8.6 2.7M8.9 0.9L9.2 3.2L6.9 3.6',
   iterate: 'M2.8 6.2L6 3L9.2 6.2M2.8 9.6L6 6.4L9.2 9.6',
   close: 'M3 3L9 9M9 3L3 9',
+  apply: 'M2.5 6L5 8.5L9.5 4',
 } as const
 
 /** Small stroke glyph that inherits the label colour (capsule halves, panel close). */
@@ -75,8 +76,8 @@ export function StrokeIcon(className: string, kind: keyof typeof STROKE_ICON_PAT
  * One labelled capsule button (Revert, Retry, Iterate, or the failure bubble's Retry). Every one
  * keeps the composer's focus on press.
  */
-function capsuleButton(className: string, icon: keyof typeof STROKE_ICON_PATH, title: string, label: string, onClick: (event: React.MouseEvent) => void): React.ReactElement {
-  return React.createElement('button', { type: 'button', className, title, onMouseDown: keepComposerFocus, onClick }, StrokeIcon('dip-capsule-icon', icon), label)
+function capsuleButton(className: string, icon: keyof typeof STROKE_ICON_PATH, title: string, label: string, onClick: (event: React.MouseEvent) => void, disabled?: boolean): React.ReactElement {
+  return React.createElement('button', { type: 'button', className, title, disabled, onMouseDown: keepComposerFocus, onClick }, StrokeIcon('dip-capsule-icon', icon), label)
 }
 
 /** Four-point sparkle outline on a 16x16 grid, centred on (8, 8); the Stardea glyph reuses it. */
@@ -250,7 +251,7 @@ function readActivity(props: SeatProps): AgentActivity {
 /** Force a re-render whenever this session's store entry changes. */
 export function useSessionState(sessionId: string | undefined): number {
   const [version, setVersion] = React.useState(0)
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (sessionId === undefined) return undefined
     return subscribe(sessionId, () => { setVersion((v: number) => v + 1) })
   }, [sessionId])
@@ -275,6 +276,10 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const slide = useModeSlide()
   const draft = readDraft(props)
   const attachmentIds = readAttachmentIds(props)
+  const rawRevision = props.useInput?.((input) => (input as { draftRev?: unknown } | null)?.draftRev)
+  const revision = typeof rawRevision === 'number' ? rawRevision : undefined
+  const inputPhase = props.useInput?.((input) => (input as { phase?: unknown } | null)?.phase) ?? props.input?.phase
+  const frozen = inputPhase === 'adjudicating' || inputPhase === 'submitting' || inputPhase === 'sending'
   // A leading slash token belongs to the harness; only the text after it is ours.
   // A command with no body therefore has nothing to enhance — but a command WITH a
   // body is exactly the case worth enhancing.
@@ -287,20 +292,35 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   // An empty composer (attachments do not count: a suggestion only fills in the text): a click
   // works the next-step suggestions rather than a refine.
   const suggestMode = !busy && draft.trim() === ''
-  const actions = props.inputActions !== undefined ? props.inputActions : (state !== null ? state.actions : null)
+  const actions = props.inputActions ?? null
+  const pending = state?.phase === 'pending'
+  const conflict = pending && !draftMatches(state.baseline, draft, revision, attachmentIds, actions)
 
-  // Keep the store's composer faces fresh so Revert/Retry can write the draft and every
-  // refine sends the attachments the composer holds now.
-  if (state !== null) {
-    if (props.inputActions !== undefined && state.actions !== props.inputActions) state.actions = props.inputActions
+  // Sibling slots can use the mounted composer for suggestions and failure Retry. A
+  // request that outlives this slot keeps its baseline, never these mutable input actions.
+  React.useLayoutEffect(() => {
+    if (state === null) return undefined
+    state.actions = actions
     state.attachmentIds = attachmentIds
-    if (props.serializeAttachments !== undefined) state.serialize = props.serializeAttachments
-  }
+    state.serialize = props.serializeAttachments ?? null
+    return () => {
+      if (state.actions !== actions) return
+      state.actions = null
+      state.attachmentIds = NO_ATTACHMENTS
+      state.serialize = null
+    }
+  }, [state, actions, attachmentIds, props.serializeAttachments])
+
+  React.useLayoutEffect(() => {
+    if (pending && !conflict && !frozen && sessionId !== undefined && actions !== null) {
+      applyRefine(sessionId, draft, revision, actions)
+    }
+  }, [pending, conflict, frozen, sessionId, actions, draft, revision, attachmentIds])
 
   // The star's click and configured shortcut share this action and its disabled check.
   // On an empty composer the star asks for next-step suggestions, which need a finished reply.
   const noReplyYet = activity.blank || activity.running
-  const isDisabled = !busy && (suggestMode ? actions === null || noReplyYet : blocked || actions === null)
+  const isDisabled = pending || (!busy && (suggestMode ? actions === null || noReplyYet : blocked || actions === null))
 
   const onClick = React.useCallback((event?: React.MouseEvent) => {
     // The click that ends a slide on the star only picked the mode.
@@ -316,8 +336,8 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
       clickSuggest(sessionId, t)
       return
     }
-    runImprove(sessionId, draft, actions, t)
-  }, [sessionId, actions, draft, t, slide.endsSlide, isDisabled])
+    runImprove(sessionId, draft, draftBaseline(draft, revision, attachmentIds, actions), t)
+  }, [sessionId, actions, draft, revision, attachmentIds, t, slide.endsSlide, isDisabled])
 
   // The suggestions belong to an empty composer: typing (or sending) closes them. Rechecked when the
   // popover opens too: a reply that lands after the user started typing must not leave it open.
@@ -356,7 +376,7 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
 
   // The first-use window explains the slide, so it opens only once the star is on screen and the
   // slide works.
-  const starSwitchable = modeState.switchable && !refined
+  const starSwitchable = modeState.switchable && !refined && !pending
   React.useEffect(() => { if (starSwitchable) claimOnboarding() }, [starSwitchable])
 
   // The shortcut follows the star, so the Revert | Retry | Iterate capsule has no shortcut.
@@ -373,14 +393,26 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   // the current refined text, so repeated retries never compound rewrites.
   const onRetry = React.useCallback(() => {
     if (sessionId === undefined || actions === null) return
-    retryRefine(sessionId, actions, t)
-  }, [sessionId, actions, t])
+    retryRefine(sessionId, t, draftBaseline(draft, revision, attachmentIds, actions))
+  }, [sessionId, actions, draft, revision, attachmentIds, t])
 
   // Iterate refines the refined text again, in the mode that made it; that is what compounds.
   const onIterate = React.useCallback(() => {
     if (sessionId === undefined || actions === null) return
-    iterateRefine(sessionId, actions, t)
-  }, [sessionId, actions, t])
+    iterateRefine(sessionId, draftBaseline(draft, revision, attachmentIds, actions), t)
+  }, [sessionId, actions, draft, revision, attachmentIds, t])
+
+  if (conflict && sessionId !== undefined) {
+    return React.createElement('div', { className: 'dip-root', role: 'group', 'aria-label': t('pendingResult') },
+      capsuleButton('dip-apply', 'apply', t('applyResultHint'), t('applyResult'), () => {
+        if (actions !== null && !frozen) applyRefine(sessionId, draft, revision, actions, true)
+      }, actions === null || frozen),
+      React.createElement('span', { className: 'dip-divider', 'aria-hidden': 'true' }),
+      capsuleButton('dip-revert', 'close', t('discardResultHint'), t('discardResult'), () => {
+        if (storeFor(sessionId).phase === 'pending') clear(sessionId)
+      }),
+    )
+  }
 
   if (refined) {
     // After a refine the button itself becomes the Revert | Retry | Iterate capsule: the same
@@ -608,14 +640,16 @@ const BUBBLE_DONE_MS = 8000
 const BUBBLE_ERROR_MS = 12000
 
 /** What the status bubble shows; null when it should be hidden. */
-interface Bubble { kind: 'done' | 'error'; text: string }
+interface Bubble { kind: 'done' | 'error' | 'pending'; text: string }
 
 function sameBubble(a: Bubble | null, b: Bubble | null): boolean {
   return a === b || (a !== null && b !== null && a.kind === b.kind && a.text === b.text)
 }
 
 function bubbleFor(state: ReturnType<typeof storeFor> | null, phase: string, hidden: boolean, t: TFn): Bubble | null {
-  if (state === null || phase === 'idle' || phase === 'busy' || hidden) return null
+  if (state === null || hidden) return null
+  if (phase === 'pending') return { kind: 'pending', text: t('pendingStatus') }
+  if (phase !== 'done' && phase !== 'error') return null
   if (phase === 'error') return { kind: 'error', text: state.error !== null ? state.error : t('err_UNKNOWN') }
   const meta = state.meta
   const note = meta !== null && meta.note !== '' ? t('preserved') + ' ' + meta.note : ''
@@ -688,18 +722,18 @@ export function StatusBar(props: { sessionId?: string; t: TFn }): React.ReactEle
     if (sessionId === undefined) return
     const current = storeFor(sessionId)
     if (current.phase !== 'error' || current.actions === null) return
-    retryRefine(sessionId, current.actions, t)
+    retryRefine(sessionId, t)
   }, [sessionId, t])
 
   const visible = bubble ?? leaving
   if (visible === null) return null
-  const canRetry = visible.kind === 'error' && state !== null && state.actions !== null && splitCommand(state.backup).body !== ''
+  const canRetry = visible.kind === 'error' && state !== null && splitCommand(state.backup).body !== ''
   return React.createElement('div', {
     className: 'dip-bar',
     'data-kind': visible.kind,
     'data-state': bubble === null ? 'leaving' : 'entering',
   },
-  React.createElement('span', { className: 'dip-bar-text' }, visible.text),
+  React.createElement('span', { className: 'dip-bar-text', role: visible.kind === 'pending' ? 'status' : undefined }, visible.text),
   canRetry
     ? capsuleButton('dip-bar-retry', 'retry', t('retryFailedTitle'), t('retry'), onRetry)
     : null,
