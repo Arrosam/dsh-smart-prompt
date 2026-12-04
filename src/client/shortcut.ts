@@ -1,14 +1,8 @@
 /**
- * The star's keyboard shortcut: press the left and right Shift keys together to do what a click
- * on the star does (refine a draft, or open the next-step suggestions on an empty composer).
+ * The focused composer's star shortcut. Its default is the left + right Shift chord, which
+ * observes Shift events without consuming them. A recorded combination replaces that chord.
  *
- * DSH's shortcut registry cannot express this chord: it records one non-modifier key plus
- * modifiers (and reserves Tab), so a two-Shift chord is not a registrable command. The plugin
- * therefore watches the composer's keydown stream itself, the way the mode bar watches Escape.
- * The handler only observes: it never prevents or stops the event, so the composer, the IME and
- * DSH keep their own Shift behaviour.
- *
- * The chord fires only with the composer focused. The editor carries `data-composer-input` and
+ * The editor carries `data-composer-input` and
  * the star is mounted inside that editor's `data-composer-card`; comparing the two cards keeps
  * a resident or hidden composer from refining another session's draft.
  *
@@ -16,6 +10,7 @@
  */
 
 import React from 'react'
+import { DEFAULT_REFINE_SHORTCUT } from '../settings-fields.js'
 
 /** `KeyboardEvent.code` of the two physical Shift keys. */
 const LEFT_SHIFT = 'ShiftLeft'
@@ -54,9 +49,47 @@ export function isComposerEvent(target: EventTarget | null, star: Element | null
   return card === null || card.contains(editor)
 }
 
+/** Leave composition and platform text-entry gestures alone, including AltGr. */
+export function isShortcutComposition(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229 || event.key === 'Process' || event.key === 'Dead'
+    || event.getModifierState?.('AltGraph') === true
+}
+
+/** The same recorded string is used for settings and key matching. */
+export function refineShortcutFromKey(event: KeyboardEvent): string | undefined {
+  if (isShortcutComposition(event) || !(event.ctrlKey || event.altKey || event.metaKey)) return undefined
+  const key = /^(?:Key([A-Z])|Digit([0-9]))$/u.exec(event.code)
+  if (key === null) return undefined
+  return [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.metaKey && 'Meta', event.shiftKey && 'Shift', key[1] ?? key[2]]
+    .filter(Boolean).join('+')
+}
+
+/** Install at most one binding for an enabled star. */
+export function useRefineShortcut(run: () => void, shortcut: string, enabled: boolean, star: React.RefObject<Element>): void {
+  const latest = React.useRef(run)
+  React.useEffect(() => { latest.current = run }, [run])
+
+  React.useEffect(() => {
+    if (!enabled || shortcut === '' || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+    if (shortcut === DEFAULT_REFINE_SHORTCUT) return listenForBothShifts(star, () => latest.current())
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const root = star.current
+      if (event.defaultPrevented || root === null || root.isConnected === false || refineShortcutFromKey(event) !== shortcut) return
+      const target = asElement(event.target)
+      if (target === null || target.closest('[inert]') !== null) return
+      const card = root.closest(COMPOSER_CARD)
+      const editor = target.closest(COMPOSER_INPUT)
+      if (!root.contains(target) && (card === null || editor?.closest(COMPOSER_CARD) !== card)) return
+      event.preventDefault()
+      if (!event.repeat) latest.current()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [shortcut, enabled, star])
+}
+
 /**
- * Run `refine` (the star's click action) when the left and right Shift keys are pressed together
- * in the composer.
+ * Run the star's action when the left and right Shift keys are pressed together in the composer.
  *
  * The two keydowns may arrive in either order. The chord fires once per press: holding either
  * Shift does not repeat it, and both must be released before the next chord. A non-Shift key
@@ -64,87 +97,78 @@ export function isComposerEvent(target: EventTarget | null, star: Element | null
  * the window or moving focus out of the composer clears the held keys, so a missing keyup can
  * not make a later single Shift look like half of a chord.
  *
- * @param refine - the star's own action: the same callback its click uses.
- * @param enabled - false while the star is replaced by the Revert | Retry | Iterate capsule.
  * @param star - ref to the star's root element, used to identify its composer card.
+ * @param run - the star's own action.
  */
-export function useBothShiftRefine(refine: () => void, enabled: boolean, star: React.RefObject<Element>): void {
-  const latest = React.useRef(refine)
-  React.useEffect(() => { latest.current = refine }, [refine])
+function listenForBothShifts(star: React.RefObject<Element>, run: () => void): () => void {
+  let left = false
+  let right = false
+  /** The current chord already ran; released only when both Shifts are up. */
+  let fired = false
+  /** A non-Shift key was pressed while a Shift was down, so this is not the two-key chord. */
+  let dirty = false
 
-  React.useEffect(() => {
-    if (!enabled) return undefined
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined
+  const reset = (): void => {
+    left = false
+    right = false
+    fired = false
+    dirty = false
+  }
 
-    let left = false
-    let right = false
-    /** The current chord already ran; released only when both Shifts are up. */
-    let fired = false
-    /** A non-Shift key was pressed while a Shift was down, so this is not the two-key chord. */
-    let dirty = false
+  const onKeyDown = (event: KeyboardEvent): void => {
+    // An IME owns the keystroke; refining mid-composition would read half a draft.
+    if (event.isComposing) return
+    if (!isComposerEvent(event.target, star.current)) {
+      // Keys elsewhere must not leave half a chord behind for the next composer visit.
+      reset()
+      return
+    }
+    if (event.code === LEFT_SHIFT || event.code === RIGHT_SHIFT) {
+      if (event.ctrlKey || event.altKey || event.metaKey) {
+        dirty = true
+        return
+      }
+      if (event.code === LEFT_SHIFT) left = true
+      else right = true
+      if (left && right && !fired && !dirty) {
+        fired = true
+        run()
+      }
+      return
+    }
+    if (left || right) dirty = true
+  }
 
-    const reset = (): void => {
-      left = false
-      right = false
+  const onKeyUp = (event: KeyboardEvent): void => {
+    if (event.code === LEFT_SHIFT) left = false
+    else if (event.code === RIGHT_SHIFT) right = false
+    else return
+    if (!left && !right) {
       fired = false
       dirty = false
     }
+  }
 
-    const onKeyDown = (event: KeyboardEvent): void => {
-      // An IME owns the keystroke; refining mid-composition would read half a draft.
-      if (event.isComposing) return
-      if (!isComposerEvent(event.target, star.current)) {
-        // Keys elsewhere must not leave half a chord behind for the next composer visit.
-        reset()
-        return
-      }
-      if (event.code === LEFT_SHIFT || event.code === RIGHT_SHIFT) {
-        if (event.ctrlKey || event.altKey || event.metaKey) {
-          dirty = true
-          return
-        }
-        if (event.code === LEFT_SHIFT) left = true
-        else right = true
-        if (left && right && !fired && !dirty) {
-          fired = true
-          latest.current()
-        }
-        return
-      }
-      if (left || right) dirty = true
-    }
+  const onFocusIn = (event: FocusEvent): void => {
+    if (!isComposerEvent(event.target, star.current)) reset()
+  }
 
-    const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.code === LEFT_SHIFT) left = false
-      else if (event.code === RIGHT_SHIFT) right = false
-      else return
-      if (!left && !right) {
-        fired = false
-        dirty = false
-      }
-    }
+  // Losing the editor to a blank area may not fire focusin anywhere, so clear on the way out
+  // too; moving focus to the star keeps the chord alive.
+  const onFocusOut = (event: FocusEvent): void => {
+    if (isComposerEvent(event.target, star.current) && !isComposerEvent(event.relatedTarget, star.current)) reset()
+  }
 
-    const onFocusIn = (event: FocusEvent): void => {
-      if (!isComposerEvent(event.target, star.current)) reset()
-    }
-
-    // Losing the editor to a blank area may not fire focusin anywhere, so clear on the way out
-    // too; moving focus to the star keeps the chord alive.
-    const onFocusOut = (event: FocusEvent): void => {
-      if (isComposerEvent(event.target, star.current) && !isComposerEvent(event.relatedTarget, star.current)) reset()
-    }
-
-    window.addEventListener('keydown', onKeyDown, true)
-    window.addEventListener('keyup', onKeyUp, true)
-    window.addEventListener('focusin', onFocusIn, true)
-    window.addEventListener('focusout', onFocusOut, true)
-    window.addEventListener('blur', reset)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true)
-      window.removeEventListener('keyup', onKeyUp, true)
-      window.removeEventListener('focusin', onFocusIn, true)
-      window.removeEventListener('focusout', onFocusOut, true)
-      window.removeEventListener('blur', reset)
-    }
-  }, [enabled, star])
+  window.addEventListener('keydown', onKeyDown, true)
+  window.addEventListener('keyup', onKeyUp, true)
+  window.addEventListener('focusin', onFocusIn, true)
+  window.addEventListener('focusout', onFocusOut, true)
+  window.addEventListener('blur', reset)
+  return () => {
+    window.removeEventListener('keydown', onKeyDown, true)
+    window.removeEventListener('keyup', onKeyUp, true)
+    window.removeEventListener('focusin', onFocusIn, true)
+    window.removeEventListener('focusout', onFocusOut, true)
+    window.removeEventListener('blur', reset)
+  }
 }

@@ -15,11 +15,12 @@
 
 import React from 'react'
 import {
-  DEFAULT_AUTO_SUGGEST, DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, DEFAULT_MODE, DEFAULT_MODEL_SOURCE, DEFAULT_STARDEA_IDEAS, DEFAULT_STARDEA_ROUNDS,
-  DEFAULT_STARDEA_WEB_SEARCH, MAX_LOOKUP_ROUNDS, MAX_STARDEA_IDEAS, MAX_STARDEA_ROUNDS, MIN_LOOKUP_ROUNDS, MIN_MAX_QUESTIONS,
-  MIN_STARDEA_IDEAS, MIN_STARDEA_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, isOneOf, type Mode, type ModelSource as Source,
+  DEFAULT_AUTO_SUGGEST, DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, DEFAULT_MODE, DEFAULT_MODEL_SOURCE, DEFAULT_REFINE_SHORTCUT,
+  DEFAULT_STARDEA_IDEAS, DEFAULT_STARDEA_ROUNDS, DEFAULT_STARDEA_WEB_SEARCH, MAX_LOOKUP_ROUNDS, MAX_STARDEA_IDEAS, MAX_STARDEA_ROUNDS,
+  MIN_LOOKUP_ROUNDS, MIN_MAX_QUESTIONS, MIN_STARDEA_IDEAS, MIN_STARDEA_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, REFINE_SHORTCUT_PATTERN, isOneOf, refineShortcutOf, type Mode, type ModelSource as Source,
 } from '../settings-fields.js'
 import type { TFn } from './components.js'
+import { isShortcutComposition, refineShortcutFromKey } from './shortcut.js'
 
 /** Profile entry id of the host half (cordis.patch.yml) — the configForms key. */
 export const ENTRY_ID = 'dsh-smart-prompt'
@@ -39,6 +40,7 @@ export const FIELD = {
   stardeaRounds: 'stardeaRounds',
   stardeaWeb: 'stardeaWebSearch',
   autoSuggest: 'autoSuggest',
+  refineShortcut: 'refineShortcut',
   /** The first-use window was shown or dismissed (see onboarding.ts); no settings-page row. */
   onboardingSeen: 'onboardingSeen',
 } as const
@@ -159,6 +161,7 @@ export interface SettingsState extends Shell {
   stardeaWebSearch: boolean
   /** Whether next-step suggestions run on their own after each agent reply, as staged. */
   autoSuggest: boolean
+  refineShortcut: string
   catalog: { status: 'idle' | 'loading' | 'ready' | 'error'; groups: readonly CatalogGroup[] }
 }
 
@@ -192,6 +195,12 @@ export function settingsSection(
     ...NUMBER_KEYS.map((key) => primitives.settingsNumberField(NUMBER_FIELDS[key].field)),
     settingsFlagField(FIELD.stardeaWeb),
     settingsFlagField(FIELD.autoSuggest),
+    {
+      field: FIELD.refineShortcut,
+      format: refineShortcutOf,
+      // Persist an empty value explicitly. Clearing the override would re-enable both Shifts.
+      parse: (text: string) => REFINE_SHORTCUT_PATTERN.test(text) ? { kind: 'set', value: text } : undefined,
+    },
   ])
   let catalog: SettingsState['catalog'] = { status: 'idle', groups: [] }
   const catalogListeners = new Set<() => void>()
@@ -216,6 +225,7 @@ export function settingsSection(
       ...numbers,
       stardeaWebSearch: flagOf(form.field(FIELD.stardeaWeb).text, DEFAULT_STARDEA_WEB_SEARCH),
       autoSuggest: flagOf(form.field(FIELD.autoSuggest).text, DEFAULT_AUTO_SUGGEST),
+      refineShortcut: refineShortcutOf(form.field(FIELD.refineShortcut).text),
     }
   })
   // The model catalog is fetched state, not form state: merge it in with a cached
@@ -270,6 +280,7 @@ export function settingsSection(
     setStardeaRounds: (text) => { base.edit(FIELD.stardeaRounds, text) },
     setStardeaWebSearch: (on) => { base.edit(FIELD.stardeaWeb, on ? FLAG_TEXT.on : FLAG_TEXT.off) },
     setAutoSuggest: (on) => { base.edit(FIELD.autoSuggest, on ? FLAG_TEXT.on : FLAG_TEXT.off) },
+    setRefineShortcut: (shortcut) => { base.edit(FIELD.refineShortcut, refineShortcutOf(shortcut)) },
     refreshCatalog,
   }
   if (stable.getSnapshot().source === 'dedicated') refreshCatalog()
@@ -297,6 +308,7 @@ export interface SettingsActions {
   setStardeaRounds(text: string): void
   setStardeaWebSearch(on: boolean): void
   setAutoSuggest(on: boolean): void
+  setRefineShortcut(shortcut: string): void
   refreshCatalog(): void
 }
 
@@ -305,6 +317,53 @@ export type SettingsProps = SettingsActions & {
   view: 'summary' | 'page'
   t: TFn
   useSmartPromptSettings: (selector: (state: SettingsState) => SettingsState) => SettingsState
+}
+
+/** Record on the focused button. A selection is staged through the same Save/Discard form. */
+function ShortcutRecorder({ value, edit, disabled, t }: {
+  value: string; edit(shortcut: string): void; disabled: boolean; t: TFn
+}): React.ReactElement {
+  const [status, setStatus] = React.useState<'idle' | 'recording' | 'invalid'>('idle')
+  const recordButton = React.useRef<HTMLButtonElement>(null)
+  const recording = status !== 'idle' && !disabled
+  const isDefault = value === DEFAULT_REFINE_SHORTCUT
+  const recordLabel = t(recording ? 'settingsShortcutCancel' : 'settingsShortcutRecord')
+  const stop = (): void => setStatus('idle')
+  const changeAndFocus = (next: string): void => {
+    edit(next)
+    stop()
+    recordButton.current?.focus()
+  }
+  const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>): void => {
+    if (!recording || isShortcutComposition(event.nativeEvent) || event.key === 'Tab') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    if (event.key === 'Escape') { stop(); return }
+    if (['Control', 'Alt', 'Meta', 'Shift'].includes(event.key)) return
+    const next = refineShortcutFromKey(event.nativeEvent)
+    if (next === undefined) { setStatus('invalid'); return }
+    edit(next)
+    stop()
+  }
+  return React.createElement('div', { className: 'dip-set-shortcut' },
+    React.createElement('div', { className: 'dip-set-shortcut-controls' },
+      React.createElement('span', null, isDefault ? t('settingsShortcutBothShift') : value || t('settingsShortcutUnset')),
+      React.createElement('button', {
+        ref: recordButton, type: 'button', className: 'dip-set-shortcut-button', disabled,
+        'aria-label': t('settingsShortcut') + ' · ' + recordLabel,
+        onClick: () => setStatus(recording ? 'idle' : 'recording'), onKeyDown, onBlur: stop,
+      }, recordLabel),
+      value !== '' ? React.createElement('button', {
+        type: 'button', className: 'dip-set-shortcut-button', disabled,
+        onClick: () => changeAndFocus(''),
+      }, t('settingsShortcutClear')) : null,
+      !isDefault ? React.createElement('button', {
+        type: 'button', className: 'dip-set-shortcut-button', disabled,
+        onClick: () => changeAndFocus(DEFAULT_REFINE_SHORTCUT),
+      }, t('settingsShortcutRestore')) : null),
+    React.createElement('div', { className: 'dip-set-hint', role: 'status' }, recording
+      ? t(status === 'invalid' ? 'settingsShortcutInvalid' : 'settingsShortcutWaiting') : null))
 }
 
 /**
@@ -451,6 +510,8 @@ export function SettingsSection(primitives: Primitives): (props: SettingsProps) 
         disabled,
         onChange: (next) => { props.setAutoSuggest(next) },
       })),
+    row(t('settingsShortcut'), t('settingsShortcutHint'),
+      React.createElement(ShortcutRecorder, { value: state.refineShortcut, edit: props.setRefineShortcut, disabled, t })),
     )
   }
 }

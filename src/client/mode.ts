@@ -13,7 +13,7 @@
  */
 
 import React from 'react'
-import { DEFAULT_AUTO_SUGGEST, DEFAULT_MODE, MODE_VALUES, isOneOf, type Mode } from '../settings-fields.js'
+import { DEFAULT_AUTO_SUGGEST, DEFAULT_MODE, DEFAULT_REFINE_SHORTCUT, MODE_VALUES, isOneOf, refineShortcutOf, type Mode } from '../settings-fields.js'
 import { asRecord } from '../values.js'
 import { FIELD } from './settings.js'
 
@@ -120,12 +120,20 @@ export interface ModeState {
    * one subscription serves both; off without the form.
    */
   readonly autoSuggest: boolean
+  /** Saved keyboard binding for the star; empty means unbound. */
+  readonly refineShortcut: string
   /** The profile records that the first-use window was shown or dismissed (see onboarding.ts). */
   readonly onboardingSeen: boolean
 }
 
 /** Without the host form the star shows the default mode and cannot switch. */
-const NO_FORM: ModeState = Object.freeze({ mode: DEFAULT_MODE, switchable: false, autoSuggest: DEFAULT_AUTO_SUGGEST, onboardingSeen: false })
+const NO_FORM: ModeState = Object.freeze({
+  mode: DEFAULT_MODE,
+  switchable: false,
+  autoSuggest: DEFAULT_AUTO_SUGGEST,
+  refineShortcut: DEFAULT_REFINE_SHORTCUT,
+  onboardingSeen: false,
+})
 
 let form: ModeForm | null = null
 /** The mode the latest slide wrote, until that write settles; `token` tells that write apart. */
@@ -145,11 +153,12 @@ function refresh(): void {
       mode: pending !== null ? pending.mode : isOneOf(saved, MODE_VALUES) ? saved : DEFAULT_MODE,
       switchable: snapshot.status === FORM_READY && snapshot.writable === true,
       autoSuggest: typeof auto === 'boolean' ? auto : DEFAULT_AUTO_SUGGEST,
+      refineShortcut: refineShortcutOf(value[FIELD.refineShortcut]),
       onboardingSeen: value[FIELD.onboardingSeen] === true,
     }
   }
   if (next.mode === state.mode && next.switchable === state.switchable && next.autoSuggest === state.autoSuggest
-    && next.onboardingSeen === state.onboardingSeen) return
+    && next.refineShortcut === state.refineShortcut && next.onboardingSeen === state.onboardingSeen) return
   state = next
   for (const listener of listeners) {
     try { listener() } catch { /* one bad subscriber must not stop the rest */ }
@@ -241,7 +250,7 @@ function currentState(): ModeState {
   return state
 }
 
-/** The active mode and whether a slide can switch it; re-renders when either changes. */
+/** The active mode and saved preferences. Re-renders when a state field changes. */
 export function useModeState(): ModeState {
   return React.useSyncExternalStore(subscribe, currentState, currentState)
 }

@@ -107,9 +107,9 @@ function fakeCtx(services = {}, dict = {}) {
 }
 
 /** Fake host settings primitives (same contract as dsh-client-ui-primitives, as in client.test.mjs). */
-function fakePrimitives() {
+function fakePrimitives(onSave) {
   class SettingsFormModel {
-    constructor(scope, specs) { this.scope = scope; this.fields = specs.map((s) => s.field); this.staged = new Map(); this.listeners = new Set() }
+    constructor(scope, specs) { this.scope = scope; this.specs = new Map(specs.map((spec) => [spec.field, spec])); this.staged = new Map(); this.listeners = new Set() }
     bind(project) {
       let snap = project()
       const fire = () => { snap = project(); for (const l of this.listeners) l() }
@@ -118,14 +118,25 @@ function fakePrimitives() {
     }
     shell() { return { available: true, writable: true, dirty: this.staged.size > 0, invalid: false, saving: false, failed: false } }
     field(name) {
-      const text = this.staged.has(name) ? this.staged.get(name) : String(this.scope.getSnapshot().value?.[name] ?? '')
+      const value = this.scope.getSnapshot().value?.[name]
+      const spec = this.specs.get(name)
+      const text = this.staged.has(name) ? this.staged.get(name) : spec?.format?.(value) ?? String(value ?? '')
       return { text, overridden: false, invalid: false }
     }
     actions() {
       return {
         edit: (f, text) => { this.staged.set(f, text); this.fire() },
         resetField: () => {},
-        save: () => { this.saved = Object.fromEntries(this.staged) },
+        save: () => {
+          const values = Object.fromEntries([...this.staged].map(([field, text]) => {
+            const parse = this.specs.get(field)?.parse
+            if (parse === undefined) return [field, text]
+            const edit = parse(text)
+            assert.equal(edit?.kind, 'set')
+            return [field, edit.value]
+          }))
+          onSave?.(values)
+        },
         discard: () => { this.staged.clear(); this.fire() },
       }
     }
@@ -138,8 +149,8 @@ function fakePrimitives() {
 }
 
 /** Boot with a served settings scope and return the registered settings section. */
-async function bootWithSettings(value) {
-  const module = await loadClient({}, { '@deepseek-ai/dsh-client-ui-primitives': fakePrimitives() })
+async function bootWithSettings(value, onSave) {
+  const module = await loadClient({}, { '@deepseek-ai/dsh-client-ui-primitives': fakePrimitives(onSave) })
   const scope = { getSnapshot: () => ({ status: 'ready', value, writable: true }), subscribe: () => () => {} }
   const { ctx, registered } = fakeCtx({
     configForms: { get: () => scope, whileServed: (_ns, register) => register() },
@@ -152,18 +163,18 @@ async function bootWithSettings(value) {
   return entry
 }
 
-async function mount(Component, props) {
+async function mount(Component, props, options) {
   let renderer = null
-  await TestRenderer.act(async () => { renderer = TestRenderer.create(React.createElement(Component, props)) })
+  await TestRenderer.act(async () => { renderer = TestRenderer.create(React.createElement(Component, props), options) })
   return renderer
 }
 
-async function mountSection(entry) {
+async function mountSection(entry, options) {
   const face = entry.options.inject()
   const store = face.hooks.smartPromptSettings
   const props = { ...face, view: 'page', t: (k) => k, useSmartPromptSettings: (sel) => sel(store.getSnapshot()) }
   delete props.hooks
-  const renderer = await mount(entry.component, props)
+  const renderer = await mount(entry.component, props, options)
   const rerender = async () => { await TestRenderer.act(async () => { renderer.update(React.createElement(entry.component, props)) }) }
   const numberInputs = () => renderer.root.findAll((n) => n.type === 'input' && n.props.type === 'number')
   return { face, store, renderer, rerender, numberInputs }
@@ -441,4 +452,57 @@ test('LS-28 [State error->retry] Retry in the error bubble re-sends the attachme
     assert.deepEqual(net.sent[1].body.attachments, SERIALIZED)
     assert.deepEqual(live.written, [REWRITTEN])
   } finally { net.restore() }
+})
+
+
+test('LS shortcut recorder saves valid keys and clear, supports cancellation, and ignores invalid keys', async () => {
+  const saved = []
+  let recordFocuses = 0
+  const options = { createNodeMock: (element) => element.props.onKeyDown === undefined ? null : { focus: () => { recordFocuses += 1 } } }
+  const h = await mountSection(await bootWithSettings({}, (fields) => saved.push(fields)), options)
+  const act = TestRenderer.act
+  const record = () => h.renderer.root.find((node) => node.type === 'button' && typeof node.props.onKeyDown === 'function')
+  const status = () => h.renderer.root.findByProps({ role: 'status' }).children
+  const key = (code, modifiers = {}) => {
+    const nativeEvent = { code, key: code, ...modifiers }
+    return act(async () => record().props.onKeyDown({ ...nativeEvent, nativeEvent, preventDefault() {}, stopPropagation() {} }))
+  }
+  assert.equal(h.store.getSnapshot().refineShortcut, 'ShiftLeft+ShiftRight')
+  assert.ok(h.renderer.root.findAllByType('span').some((node) => node.children.includes('settingsShortcutBothShift')))
+  await act(async () => record().props.onClick())
+  assert.deepEqual(status(), ['settingsShortcutWaiting'])
+  await key('KeyK', { shiftKey: true })
+  assert.deepEqual(status(), ['settingsShortcutInvalid'])
+  assert.equal(h.store.getSnapshot().refineShortcut, 'ShiftLeft+ShiftRight')
+  await key('Escape')
+  assert.equal(record().props['aria-label'], 'settingsShortcut · settingsShortcutRecord')
+  await act(async () => record().props.onClick())
+  await key('KeyK', { ctrlKey: true, isComposing: true })
+  assert.equal(h.store.getSnapshot().refineShortcut, 'ShiftLeft+ShiftRight')
+  await key('KeyK', { ctrlKey: true })
+  await h.rerender()
+  assert.equal(h.store.getSnapshot().refineShortcut, 'Ctrl+K')
+  assert.equal(h.store.getSnapshot().dirty, true, 'recording stages a change for Save')
+  assert.deepEqual(saved, [], 'recording does not save immediately')
+  await act(async () => h.face.save())
+  assert.deepEqual(saved, [{ refineShortcut: 'Ctrl+K' }])
+  await act(async () => h.face.discard())
+  await h.rerender()
+  assert.equal(h.store.getSnapshot().refineShortcut, 'ShiftLeft+ShiftRight', 'discard restores the saved choice')
+  const button = (label) => h.renderer.root.findAllByType('button').find((b) => b.children.includes(label))
+  await act(async () => button('settingsShortcutClear').props.onClick())
+  assert.equal(recordFocuses, 1, 'clearing returns focus to Record')
+  assert.equal(h.store.getSnapshot().refineShortcut, '')
+  assert.equal(h.store.getSnapshot().dirty, true, 'Clear also waits for Save')
+  await act(async () => h.face.save())
+  assert.deepEqual(saved, [{ refineShortcut: 'Ctrl+K' }, { refineShortcut: '' }])
+
+  const disabled = await mountSection(await bootWithSettings(saved[1], (fields) => saved.push(fields)), options)
+  assert.equal(disabled.store.getSnapshot().refineShortcut, '', 'a saved empty binding stays disabled after reload')
+  const restore = disabled.renderer.root.findAllByType('button').find((b) => b.children.includes('settingsShortcutRestore'))
+  await act(async () => restore.props.onClick())
+  assert.equal(recordFocuses, 2, 'restoring also returns focus to Record')
+  assert.equal(disabled.store.getSnapshot().refineShortcut, 'ShiftLeft+ShiftRight')
+  await act(async () => disabled.face.save())
+  assert.deepEqual(saved[2], { refineShortcut: 'ShiftLeft+ShiftRight' })
 })

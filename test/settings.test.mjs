@@ -7,7 +7,7 @@ import { improveDraft } from '../lib/orchestrate.js'
 // The plugin settings page (DSH 0.2+) edits only `.volatile()` Config fields.
 test('the settings-page fields are volatile, everything else stays file-only', () => {
   const resolved = Config({})
-  for (const field of ['defaultMode', 'modelSource', 'provider', 'model', 'dedicatedReasoningEffort', 'maxQuestions']) {
+  for (const field of ['defaultMode', 'modelSource', 'provider', 'model', 'dedicatedReasoningEffort', 'maxQuestions', 'refineShortcut']) {
     assert.equal(typeof resolved[field]?.get, 'function', field + ' is a live settings field')
   }
   assert.equal(typeof resolved.timeoutMs, 'number', 'tuning fields are not on the settings page')
@@ -102,4 +102,14 @@ test('dedicated "model default" effort sends no effort at all', async () => {
   const llm = capturingLlm()
   await improveDraft({ llm, dedicated: { provider: 'd', model: 'pick', reasoningEffort: '' } }, resolveConfig({}), call)
   assert.equal('reasoningEffort' in llm.calls[0], false)
+})
+
+test('the plugin shortcut config defaults to both Shifts and accepts a replacement or an explicit disable', () => {
+  assert.equal(Config({}).refineShortcut.get(), 'ShiftLeft+ShiftRight')
+  assert.equal(Config({ refineShortcut: '' }).refineShortcut.get(), '')
+  assert.equal(Config({ refineShortcut: 'Ctrl+Alt+J' }).refineShortcut.get(), 'Ctrl+Alt+J')
+  assert.equal(Config({ refineShortcut: 'Meta+Shift+7' }).refineShortcut.get(), 'Meta+Shift+7')
+  for (const value of ['J', 'Shift+J', 'Ctrl+Tab', 'Ctrl+Ctrl+J']) {
+    assert.throws(() => Config({ refineShortcut: value }), value)
+  }
 })

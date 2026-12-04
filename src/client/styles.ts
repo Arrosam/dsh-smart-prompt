@@ -238,6 +238,13 @@ export const css = [
   '.dip-set-error{margin:0;font-size:12px;line-height:1.5;color:var(--dsw-alias-state-error-primary)}',
   '.dip-set-link{padding:0;border:0;background:0 0;font:inherit;color:var(--dsw-alias-state-business-primary);cursor:pointer}',
   '.dip-set-tip{margin-top:4px}',
+  '.dip-set-shortcut{text-align:end;font-size:12px;max-width:220px}',
+  '.dip-set-shortcut-controls{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}',
+  '.dip-set-shortcut-button{min-height:28px;padding:4px 8px;font:inherit;color:var(--dsw-alias-label-primary);cursor:pointer;',
+  'background:var(--dsw-alias-bg-base);border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md)}',
+  '.dip-set-shortcut-button:hover:not(:disabled){background:' + HOVER_BG + '}',
+  '.dip-set-shortcut-button:focus-visible{outline:none;box-shadow:' + FOCUS_RING + '}',
+  '.dip-set-shortcut-button:disabled{cursor:default;color:var(--dsw-alias-label-tertiary)}',
 
   /* ---------- first-use window (composer overlay, by the star) ---------- */
   // Same anchor as the status bubble, pinned to the right edge where the star sits. It floats over

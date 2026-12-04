@@ -150,9 +150,9 @@ function slideTest(name, fn) {
 
 const advance = (ms) => act(() => { clock.tick(ms) })
 
-async function create(Component, props) {
+async function create(Component, props, options) {
   let renderer = null
-  await act(() => { renderer = TestRenderer.create(React.createElement(Component, props)) })
+  await act(() => { renderer = TestRenderer.create(React.createElement(Component, props), options) })
   return renderer
 }
 
@@ -284,7 +284,7 @@ const REMOTE_SESSION_FACE = { modelCatalog: async () => ({ ok: true, value: { gr
  * Boot the bundle against a fake host. The translator reads the registered dictionary of
  * lang. form omitted = no configForms service. withDocument false = no globalThis.document.
  */
-async function boot({ form, lang = 'zh', viewport = VIEWPORT, withDocument = true } = {}) {
+async function boot({ form, lang = 'zh', viewport = VIEWPORT, withDocument = true, shortcuts } = {}) {
   const env = { form, lang, registered: [], locales: {}, portals: [], body: { nodeName: 'BODY' } }
   Object.assign(env, fakeWindow(viewport))
   installStorage(env.win, memoryStorage())
@@ -297,6 +297,7 @@ async function boot({ form, lang = 'zh', viewport = VIEWPORT, withDocument = tru
   }
   const provided = (name) => {
     if (name === CONFIG_FORMS) return service
+    if (name === 'shortcuts') return shortcuts
     if (name === REMOTE_SESSION) return REMOTE_SESSION_FACE
     return undefined
   }
@@ -315,7 +316,7 @@ async function boot({ form, lang = 'zh', viewport = VIEWPORT, withDocument = tru
     on() { return () => {} },
     get: provided,
     inject(names, callback) {
-      if (service === undefined || !names.every((n) => n === CONFIG_FORMS)) return () => {}
+      if (!names.every((name) => provided(name) !== undefined)) return () => {}
       callback({ ...ctx, get: provided })
       return () => {}
     },
@@ -334,7 +335,7 @@ function seatProps(env, entry, live, actions) {
  * Mount the composer star. live.el is the pressed div.dip-root as a DOM element: it records
  * pointer captures and (unless rect is false) reports its bounding rect.
  */
-async function mountStar(env, { rect = true, draft = DRAFT, session } = {}) {
+async function mountStar(env, { rect = true, draft = DRAFT, session, card } = {}) {
   const entry = env.registered.find((r) => r.options.id === BUTTON_ID)
   assert.ok(entry !== undefined, 'the composer star is registered')
   const live = { env, draft, session, captures: [], at: { ...PRESS } }
@@ -349,7 +350,13 @@ async function mountStar(env, { rect = true, draft = DRAFT, session } = {}) {
   }
   const actions = { setDraft: (text) => { live.draft = text } }
   const props = () => seatProps(env, entry, live, actions)
-  live.renderer = await create(entry.component, props())
+  if (card !== undefined) {
+    live.el.closest = (selector) => selector === '[data-composer-card]' ? card : null
+    live.el.contains = (target) => target === live.el
+  }
+  live.renderer = await create(entry.component, props(), card === undefined ? undefined : {
+    createNodeMock: (element) => element.props.className === CLS.root ? live.el : null,
+  })
   live.rerender = () => act(() => { live.renderer.update(React.createElement(entry.component, props())) })
   live.root = () => byClass(live.renderer.root, CLS.root)[0]
   live.star = () => byClass(live.renderer.root, CLS.star)[0]
@@ -449,10 +456,14 @@ async function withFetch(fn, opts) {
 // ---------------------------------------------------------------- both-Shift shortcut
 
 /** The host's composer editor, as the shortcut's scope check reads it. */
-function composerEditor() {
+function composerEditor(card = null) {
   const editor = {
     isContentEditable: true,
-    closest(selector) { return selector === '[data-composer-input="true"]' ? editor : null },
+    closest(selector) {
+      if (selector === '[data-composer-input="true"]') return editor
+      if (selector === '[data-composer-card]') return card
+      return null
+    },
   }
   return editor
 }
@@ -1538,5 +1549,71 @@ slideTest('SH-09 [State capsule] the Revert | Retry | Iterate capsule has no sho
     assert.equal(net.improves().length, 1, 'the chord cannot refine from the capsule')
     await act(() => live.renderer.unmount())
     assert.equal(live.env.count('keydown'), 0, 'nothing left after unmount')
+  })
+})
+
+slideTest('SH-10 the default chord can be cleared and restored through the same binding', async () => {
+  const form = fakeForm()
+  await withFetch(async (net) => {
+    const live = await mountStar(await boot({ form }))
+    assert.equal(live.env.count('keydown'), 1, 'existing profiles keep the legacy chord by default')
+    await act(() => form.setValue('refineShortcut', ''))
+    assert.equal(live.env.count('keydown'), 0, 'disabled removes the listener')
+    await chord(live.env, composerEditor())
+    assert.equal(net.improves().length, 0)
+    await act(() => form.setValue('refineShortcut', 'ShiftLeft+ShiftRight'))
+    await chord(live.env, composerEditor())
+    assert.equal(net.improves().length, 1)
+    await act(() => live.renderer.unmount())
+  })
+})
+
+slideTest('SH-11 the saved plugin binding works only in its focused composer and never registers a DSH command', async () => {
+  const form = fakeForm()
+  let registrations = 0
+  const shortcuts = { register() { registrations += 1 } }
+  await withFetch(async (net) => {
+    const env = await boot({ form, shortcuts })
+    const card = { contains: (target) => target.closest('[data-composer-card]') === card }
+    const editor = composerEditor(card)
+    const live = await mountStar(env, { card })
+    assert.equal(env.count('keydown'), 1, 'the default chord is active on startup')
+    await act(() => form.setValue('refineShortcut', 'Ctrl+J'))
+    assert.equal(env.count('keydown'), 1, 'the saved combination replaces the default listener')
+    await chord(env, editor)
+    assert.equal(net.improves().length, 0, 'both Shifts no longer trigger')
+    let consumed = 0
+    const combo = { ctrlKey: true, shiftKey: false, preventDefault: () => { consumed += 1 } }
+    for (const target of [composerEditor({}), null, { closest: () => null }]) {
+      await pressKey(env, 'keydown', 'KeyJ', target, combo)
+    }
+    for (const override of [{ isComposing: true }, { key: 'Process' }, { keyCode: 229 }, { getModifierState: () => true }, { defaultPrevented: true }]) {
+      await pressKey(env, 'keydown', 'KeyJ', editor, { ...combo, ...override })
+    }
+    await pressKey(env, 'keydown', 'KeyK', editor, combo)
+    assert.equal(consumed, 0)
+    assert.equal(net.improves().length, 0)
+    await pressKey(env, 'keydown', 'KeyJ', editor, combo)
+    assert.equal(consumed, 1)
+    assert.equal(net.improves().length, 1)
+    assert.equal(JSON.parse(net.improves()[0].body).text, DRAFT)
+    assert.equal(live.draft, REFINED)
+    assert.equal(env.count('keydown'), 0, 'the result capsule has no star action')
+    live.draft = DRAFT
+    await live.rerender()
+    assert.equal(env.count('keydown'), 1)
+    await act(() => form.setValue('refineShortcut', ''))
+    assert.equal(env.count('keydown'), 0, 'clear removes the binding')
+    await act(() => form.setValue('refineShortcut', 'Ctrl+J'))
+    assert.equal(env.count('keydown'), 1)
+    await pressKey(env, 'keydown', 'KeyJ', live.el, combo)
+    assert.equal(consumed, 2, 'the focused star also accepts the shortcut')
+    assert.equal(net.improves().length, 2)
+    live.draft = DRAFT
+    await live.rerender()
+    assert.equal(env.count('keydown'), 1)
+    await act(() => live.renderer.unmount())
+    assert.equal(env.count('keydown'), 0, 'unmount removes the composer listener')
+    assert.equal(registrations, 0, 'the plugin does not register a DSH shortcut')
   })
 })

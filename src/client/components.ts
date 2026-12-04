@@ -12,7 +12,7 @@ import { MODE_ORDER, SLIDE, useModeSlide, useModeState, type SlideBarView } from
 import { hostModule } from './host-modules.js'
 import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboarding.js'
 import { cancelRefine, expireFailure, failedIterate, iterateRefine, retryRefine, revertRefine, runImprove } from './refine.js'
-import { useBothShiftRefine } from './shortcut.js'
+import { useRefineShortcut } from './shortcut.js'
 import { MODE_COPY } from './settings.js'
 import { storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
 import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, doubtSuggestions, pickSuggestion, requestMoreSuggestions, retireSuggestions } from './suggest.js'
@@ -297,8 +297,7 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
     if (props.serializeAttachments !== undefined) state.serialize = props.serializeAttachments
   }
 
-  // The star's one action. The disabled attribute enforces this for pointer clicks; the
-  // both-Shift shortcut calls the same callback, so it must see the same guard, not a copy.
+  // The star's click and configured shortcut share this action and its disabled check.
   // On an empty composer the star asks for next-step suggestions, which need a finished reply.
   const noReplyYet = activity.blank || activity.running
   const isDisabled = !busy && (suggestMode ? actions === null || noReplyYet : blocked || actions === null)
@@ -360,12 +359,9 @@ export function ImproveButton(props: SeatProps): React.ReactElement | null {
   const starSwitchable = modeState.switchable && !refined
   React.useEffect(() => { if (starSwitchable) claimOnboarding() }, [starSwitchable])
 
-  // Left + right Shift runs exactly the star's click (see shortcut.ts): a refine with a draft,
-  // the next-step suggestions on an empty composer (user decision), nothing while the star is
-  // disabled. The listener goes away with the star, so the Revert | Retry | Iterate capsule has
-  // no shortcut.
+  // The shortcut follows the star, so the Revert | Retry | Iterate capsule has no shortcut.
   const rootRef = React.useRef<HTMLDivElement | null>(null)
-  useBothShiftRefine(onClick, !refined, rootRef)
+  useRefineShortcut(onClick, modeState.refineShortcut, !refined && !isDisabled, rootRef)
 
   // Revert steps back one version: the refined prompt an Iterate built on, else the draft.
   const onRevert = React.useCallback(() => {

@@ -57,6 +57,11 @@ export declare const DEFAULT_STARDEA_WEB_SEARCH = false;
  * model call per agent reply.
  */
 export declare const DEFAULT_AUTO_SUGGEST = false;
+/** The fixed chord from v1.4.1 becomes the initial binding. */
+export declare const DEFAULT_REFINE_SHORTCUT = "ShiftLeft+ShiftRight";
+/** Empty disables the binding; letter or digit combos require Ctrl, Alt or Meta. */
+export declare const REFINE_SHORTCUT_PATTERN: RegExp;
+export declare function refineShortcutOf(value: unknown): string;
 /**
  * Whether a value is one of a closed set of choices.
  *
