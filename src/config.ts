@@ -8,9 +8,9 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import z from '@deepseek-ai/schemastery'
 import {
-  DEFAULT_AUTO_SUGGEST, DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, DEFAULT_MODE, DEFAULT_MODEL_SOURCE, DEFAULT_REFINE_SHORTCUT,
+  CONVERSATION_EFFORT_VALUES, DEFAULT_AUTO_SUGGEST, DEFAULT_CONVERSATION_EFFORT, DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, DEFAULT_MODE, DEFAULT_MODEL_SOURCE, DEFAULT_REFINE_SHORTCUT,
   DEFAULT_STARDEA_IDEAS, DEFAULT_STARDEA_ROUNDS, DEFAULT_STARDEA_WEB_SEARCH, MAX_LOOKUP_ROUNDS, MAX_STARDEA_IDEAS, MAX_STARDEA_ROUNDS,
-  MIN_LOOKUP_ROUNDS, MIN_MAX_QUESTIONS, MIN_STARDEA_IDEAS, MIN_STARDEA_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, REFINE_SHORTCUT_PATTERN, isOneOf, type Mode, type ModelSource,
+  MIN_LOOKUP_ROUNDS, MIN_MAX_QUESTIONS, MIN_STARDEA_IDEAS, MIN_STARDEA_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, REFINE_SHORTCUT_PATTERN, isOneOf, type ConversationEffort, type Mode, type ModelSource,
 } from './settings-fields.js'
 import { asRecord, trimmedText } from './values.js'
 
@@ -20,6 +20,7 @@ export { DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, MAX_LOOKUP_ROUNDS, MODE_V
 export interface LiveSettings {
   readonly mode: Mode
   readonly modelSource: ModelSource
+  readonly conversationReasoningEffort: ConversationEffort
   /** Dedicated route; both empty unless the user picked one. */
   readonly provider: string
   readonly model: string
@@ -71,9 +72,7 @@ const DEFAULTS = Object.freeze({
   // Size limit of the workspace knowledge file (SMART-PROMPT.md), in characters; 0 turns it off.
   // Read in full at the start of every refinement, so it is kept to a small share of the prompt.
   knowledgeChars: 4000,
-  // 'low' by default: a rewrite is a shallow task, and reasoning models at the
-  // agent's default effort (often max) can burn minutes or exhaust a small token
-  // budget on thinking before any answer text arrives.
+  // Legacy effort for conversation-model calls outside the refinement flow.
   reasoningEffort: 'low',
   logFailures: true,
 })
@@ -105,6 +104,7 @@ export interface ResolvedConfig {
 export const Config = z.object({
   defaultMode: z.union(MODE_VALUES).default(DEFAULT_MODE).volatile(),
   modelSource: z.union(MODEL_SOURCE_VALUES).default(DEFAULT_MODEL_SOURCE).volatile(),
+  conversationReasoningEffort: z.union(CONVERSATION_EFFORT_VALUES).default(DEFAULT_CONVERSATION_EFFORT).volatile(),
   lightMaxRatio: z.number().default(DEFAULTS.lightMaxRatio),
   standardMaxRatio: z.number().default(DEFAULTS.standardMaxRatio),
   acceptanceCriteria: z.boolean().default(DEFAULTS.acceptanceCriteria),
@@ -154,9 +154,11 @@ export function readLiveSettings(raw: unknown): LiveSettings {
   const c = asRecord(raw)
   const mode = live(c.defaultMode)
   const source = live(c.modelSource)
+  const conversationEffort = live(c.conversationReasoningEffort)
   return {
     mode: isOneOf(mode, MODE_VALUES) ? mode : DEFAULT_MODE,
     modelSource: isOneOf(source, MODEL_SOURCE_VALUES) ? source : DEFAULT_MODEL_SOURCE,
+    conversationReasoningEffort: isOneOf(conversationEffort, CONVERSATION_EFFORT_VALUES) ? conversationEffort : DEFAULT_CONVERSATION_EFFORT,
     provider: trimmedText(live(c.provider)),
     model: trimmedText(live(c.model)),
     reasoningEffort: trimmedText(live(c.dedicatedReasoningEffort)),

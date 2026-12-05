@@ -15,6 +15,9 @@
 export declare const MODE_VALUES: readonly ["standard", "detailed", "light"];
 /** Settings-page model-source choices, in display order. */
 export declare const MODEL_SOURCE_VALUES: readonly ["conversation", "dedicated"];
+export declare const CONVERSATION_EFFORT_VALUES: readonly ["follow", "low", "medium", "high", "xhigh", "max"];
+export type ConversationEffort = typeof CONVERSATION_EFFORT_VALUES[number];
+export declare const DEFAULT_CONVERSATION_EFFORT: ConversationEffort;
 /** Enhancement mode. */
 export type Mode = typeof MODE_VALUES[number];
 /** Which model refines the prompt. */

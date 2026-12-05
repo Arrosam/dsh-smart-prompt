@@ -157,9 +157,11 @@ Other options live in the profile's `cordis.patch.yml`. All are optional; the va
         knowledgeChars: 4000       # SMART-PROMPT.md size limit; 0 turns it off
         fidelityGate: true
         lengthGate: true
-        reasoningEffort: low       # effort used with the conversation model
+        conversationReasoningEffort: follow  # follow | low | medium | high | xhigh | max
         logFailures: true
 ```
+
+In the plugin settings, **Conversation model reasoning effort** controls prompt improvements when **Conversation model** is selected. **Follow session** uses the session's explicit effort if supported, otherwise the model default. An unsupported fixed choice falls back in the same order for that improvement and stays saved. The status bar shows the effort used and the reason for any fallback. The legacy YAML `reasoningEffort` field still controls next-step suggestions that use the conversation model.
 
 ### Custom prompts
 

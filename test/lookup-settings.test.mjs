@@ -455,6 +455,31 @@ test('LS-28 [State error->retry] Retry in the error bubble re-sends the attachme
 })
 
 
+test('conversation effort stages, discards and saves independently of dedicated effort', async () => {
+  const saved = []
+  const h = await mountSection(await bootWithSettings({ dedicatedReasoningEffort: 'high' }, (fields) => saved.push(fields)))
+  const select = () => h.renderer.root.findByProps({ 'aria-label': 'settingsConversationEffort' })
+  const stage = async (value) => {
+    await TestRenderer.act(async () => select().props.onChange({ target: { value } }))
+    await h.rerender()
+  }
+  await stage('xhigh')
+  assert.equal(select().props.value, 'xhigh')
+  assert.deepEqual(saved, [])
+  await TestRenderer.act(async () => h.face.discard())
+  await h.rerender()
+  assert.equal(select().props.value, 'follow')
+  await stage('max')
+  await TestRenderer.act(async () => h.face.save())
+  assert.deepEqual(saved, [{ conversationReasoningEffort: 'max' }])
+  const reloaded = await mountSection(await bootWithSettings({ dedicatedReasoningEffort: 'high', ...saved[0] }))
+  assert.equal(reloaded.store.getSnapshot().conversationEffort, 'max')
+  await TestRenderer.act(async () => reloaded.face.setSource('dedicated'))
+  await reloaded.rerender()
+  assert.equal(reloaded.renderer.root.findAllByProps({ 'aria-label': 'settingsConversationEffort' }).length, 0)
+  assert.equal(reloaded.store.getSnapshot().effort, 'high')
+})
+
 test('LS shortcut recorder saves valid keys and clear, supports cancellation, and ignores invalid keys', async () => {
   const saved = []
   let recordFocuses = 0

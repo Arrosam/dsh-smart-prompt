@@ -7,7 +7,7 @@ import { improveDraft } from '../lib/orchestrate.js'
 // The plugin settings page (DSH 0.2+) edits only `.volatile()` Config fields.
 test('the settings-page fields are volatile, everything else stays file-only', () => {
   const resolved = Config({})
-  for (const field of ['defaultMode', 'modelSource', 'provider', 'model', 'dedicatedReasoningEffort', 'maxQuestions', 'refineShortcut']) {
+  for (const field of ['defaultMode', 'modelSource', 'conversationReasoningEffort', 'provider', 'model', 'dedicatedReasoningEffort', 'maxQuestions', 'refineShortcut']) {
     assert.equal(typeof resolved[field]?.get, 'function', field + ' is a live settings field')
   }
   assert.equal(typeof resolved.timeoutMs, 'number', 'tuning fields are not on the settings page')
@@ -23,7 +23,7 @@ test('onboardingSeen is a volatile profile field defaulting to false, so the cli
 
 test('settings defaults: standard mode, conversation model, no dedicated route', () => {
   assert.deepEqual(readLiveSettings(Config({})), {
-    mode: 'standard', modelSource: 'conversation', provider: '', model: '', reasoningEffort: '', maxQuestions: 5,
+    mode: 'standard', modelSource: 'conversation', conversationReasoningEffort: 'follow', provider: '', model: '', reasoningEffort: '', maxQuestions: 5,
     sessionLookupRounds: 3, stardeaIdeas: 4, stardeaRounds: 1, stardeaWebSearch: false, autoSuggest: false,
   })
 })
@@ -39,6 +39,7 @@ test('a saved setting is read at call time, not frozen at apply', () => {
 test('the schema rejects modes and sources outside the closed sets', () => {
   assert.throws(() => Config({ defaultMode: 'turbo' }))
   assert.throws(() => Config({ modelSource: 'random' }))
+  assert.throws(() => Config({ conversationReasoningEffort: 'minimal' }))
   assert.throws(() => Config({ maxQuestions: 0 }), 'at least one question')
   assert.throws(() => Config({ maxQuestions: 2.5 }), 'whole numbers only')
 })
@@ -84,17 +85,18 @@ test('conversation source uses the model picked in that conversation', async () 
   assert.equal(out.ok, true)
   assert.equal(llm.calls[0].provider, 'c')
   assert.equal(llm.calls[0].model, 'chat-model')
-  assert.equal(llm.calls[0].reasoningEffort, 'low', 'the conversation model keeps the plugin effort')
+  assert.equal('reasoningEffort' in llm.calls[0], false, 'an older host without model capabilities gets no guessed effort')
 })
 
 test('dedicated source uses the chosen model and its own effort', async () => {
   const llm = capturingLlm()
-  await improveDraft({
+  const out = await improveDraft({
     llm,
     dedicated: { provider: 'd', model: 'pick', reasoningEffort: 'high' },
     conversationModel: () => ({ provider: 'c', model: 'chat-model' }),
-  }, resolveConfig({}), call)
+  }, resolveConfig({}), { ...call, conversationReasoningEffort: 'max' })
   assert.equal(llm.calls[0].model, 'pick')
+  assert.equal(out.meta.reasoning, undefined)
   assert.equal(llm.calls[0].reasoningEffort, 'high')
 })
 

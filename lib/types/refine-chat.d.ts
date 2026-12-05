@@ -14,6 +14,7 @@
  * @module dsh-smart-prompt/refine-chat
  */
 import type { ResolvedConfig } from './config.js';
+import type { ConversationEffort } from './settings-fields.js';
 import { type CallResult, type LlmFace, type Route, type TokenUsage } from './llm-call.js';
 import { Lookups, type RoundBudget } from './lookups.js';
 /** Token use of a whole refinement, in the plugin's report format. */
@@ -43,6 +44,7 @@ export interface Turn {
 export interface ChatSetup {
     readonly llm: LlmFace;
     readonly route: Route;
+    readonly conversationEffort?: ConversationEffort | undefined;
     readonly config: ResolvedConfig;
     /** The system prompt, given whether the conversation offers tools. */
     readonly system: (withTools: boolean) => string;

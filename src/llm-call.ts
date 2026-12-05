@@ -15,6 +15,7 @@
  */
 
 import type { ResolvedConfig } from './config.js'
+import type { ConversationEffort } from './settings-fields.js'
 import { errorMessage, trimmedText } from './values.js'
 
 /**
@@ -68,16 +69,45 @@ export type StreamChunk =
   | { readonly type: 'finish'; readonly reason?: { readonly kind?: string; readonly failure?: { readonly message?: string } }; readonly replayState?: unknown }
   | { readonly type: string }
 
-/** The slice of `ctx.llm` this plugin uses. */
+interface ModelInfo {
+  readonly reasoning?: {
+    readonly efforts: readonly { readonly id: string }[]
+    readonly defaultEffort?: string
+  }
+}
+
+type CallControls = Pick<GenerateOptions, 'reasoningEffort' | 'maxTokens' | 'temperature'>
+type CallConfig = Pick<GenerateOptions, 'provider' | 'model'> & CallControls
+
+/** The slice of `ctx.llm` this plugin uses. Capability APIs are optional on older hosts. */
 export interface LlmFace {
   stream(options: GenerateOptions): AsyncIterable<StreamChunk>
+  resolveModelInfo?(provider: string, model: string, signal?: AbortSignal): Promise<ModelInfo>
+  prepareCall?(config: CallConfig, signal?: AbortSignal, configure?: (controls: CallControls, info: ModelInfo) => CallControls): Promise<{
+    config: CallConfig
+    stream(options: GenerateOptions): AsyncIterable<StreamChunk>
+  }>
 }
 
 /**
  * One resolved provider/model route. `reasoningEffort`, when present, overrides the
  * plugin-wide effort (the dedicated model carries its own; empty means adapter default).
  */
-export interface Route { readonly provider: string; readonly model: string; readonly reasoningEffort?: string }
+export interface Route {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+  /** Explicit effort from the session that supplied this route, if it had one. */
+  readonly sessionEffort?: string
+}
+
+/** Reasoning controls for the conversation-model response that produced a rewrite. */
+export interface ReasoningReport {
+  readonly requested: ConversationEffort
+  /** Absent when the host cannot report a concrete model default. */
+  readonly effective?: string
+  readonly fallback?: 'unsupported-override' | 'unsupported-session' | 'capabilities-unavailable'
+}
 
 /** Why a call produced no usable text. */
 export type CallFailure =
@@ -94,7 +124,7 @@ export type CallFailure =
  * what the adapter reported for the call, failed calls included.
  */
 export type CallResult =
-  | { readonly ok: true; readonly text: string; readonly toolCalls: readonly ToolCall[]; readonly reply: unknown; readonly usage: TokenUsage | undefined }
+  | { readonly ok: true; readonly text: string; readonly toolCalls: readonly ToolCall[]; readonly reply: unknown; readonly usage: TokenUsage | undefined; readonly reasoning?: ReasoningReport }
   | { readonly ok: false; readonly failure: CallFailure; readonly usage: TokenUsage | undefined }
 
 /** What to ask the model for. */
@@ -107,6 +137,7 @@ export interface CallRequest {
   readonly tools?: readonly ToolSchema[]
   readonly config: ResolvedConfig
   readonly signal: AbortSignal
+  readonly conversationEffort?: ConversationEffort | undefined
 }
 
 /** Reason a route could not be resolved. */
@@ -283,7 +314,7 @@ export interface RouteSources {
   /** Dedicated model from the settings page; used only when the source is `dedicated`. */
   readonly dedicated?: (RouteLike & { reasoningEffort?: unknown }) | undefined
   /** Model picked in this conversation (next request, else last used). */
-  readonly conversation?: RouteLike
+  readonly conversation?: RouteLike & { reasoningEffort?: unknown }
   /** The harness default-model selection. */
   readonly defaults?: RouteLike
   /** Route captured from the most recent real model call. */
@@ -304,9 +335,57 @@ export function resolveRoute(sources: RouteSources): Route {
   if (dedicated !== null) {
     return { ...dedicated, reasoningEffort: trimmedText(sources.dedicated?.reasoningEffort) }
   }
-  const picked = routeOf(sources.conversation) ?? routeOf(sources.defaults) ?? sources.lastSeen ?? null
+  const conversation = routeOf(sources.conversation)
+  if (conversation !== null) {
+    const sessionEffort = trimmedText(sources.conversation?.reasoningEffort)
+    return sessionEffort !== '' ? { ...conversation, sessionEffort } : conversation
+  }
+  const picked = routeOf(sources.defaults) ?? sources.lastSeen ?? null
   if (picked !== null) return picked
   throw new NoRouteError()
+}
+
+/** Choose an explicit, advertised effort. Undefined leaves the choice to the host. */
+function selectEffort(requested: ConversationEffort, session: string | undefined, info: ModelInfo): ReasoningReport {
+  const supports = (value: string | undefined): value is string => value !== undefined
+    && info.reasoning?.efforts.some((effort) => effort.id === value) === true
+  if (requested !== 'follow' && supports(requested)) return { requested, effective: requested }
+  const fallback = requested !== 'follow' ? 'unsupported-override' : session !== undefined && !supports(session) ? 'unsupported-session' : undefined
+  return { requested, ...(supports(session) ? { effective: session } : {}), ...(fallback !== undefined ? { fallback } : {}) }
+}
+
+/** Resolve and stream under one registration when the host offers prepared calls. */
+async function conversationStream(
+  llm: LlmFace,
+  options: GenerateOptions,
+  requested: ConversationEffort,
+  sessionEffort: string | undefined,
+): Promise<{ stream: AsyncIterable<StreamChunk>; reasoning: ReasoningReport }> {
+  const { provider, model, maxTokens, temperature, signal } = options
+  let choice: ReasoningReport | undefined
+  if (llm.prepareCall !== undefined) {
+    const prepared = await llm.prepareCall({ provider, model, maxTokens, temperature }, signal, (controls, info) => {
+      choice = selectEffort(requested, sessionEffort, info)
+      return choice.effective === undefined ? controls : { ...controls, reasoningEffort: choice.effective }
+    })
+    signal?.throwIfAborted()
+    // Older prepareCall implementations can ignore configure. Use their model-info API instead.
+    if (choice !== undefined) {
+      const actual = prepared.config.reasoningEffort
+      return {
+        stream: prepared.stream({ ...options, ...prepared.config }),
+        reasoning: { ...choice, ...(actual !== undefined ? { effective: actual } : {}) },
+      }
+    }
+  }
+
+  const info = await llm.resolveModelInfo?.(provider, model, signal)
+  signal?.throwIfAborted()
+  choice = info !== undefined ? selectEffort(requested, sessionEffort, info)
+    : { requested, ...(requested !== 'follow' || sessionEffort !== undefined ? { fallback: 'capabilities-unavailable' as const } : {}) }
+  if (choice.effective !== undefined) options.reasoningEffort = choice.effective
+  const actual = choice.effective ?? info?.reasoning?.defaultEffort
+  return { stream: llm.stream(options), reasoning: { ...choice, ...(actual !== undefined ? { effective: actual } : {}) } }
 }
 
 /**
@@ -342,6 +421,7 @@ export async function callModel(llm: LlmFace, request: CallRequest): Promise<Cal
   // The host turns an adapter failure into a terminal `error` finish rather than a throw.
   let upstreamError: string | null = null
   let replayState: unknown
+  let reasoning: ReasoningReport | undefined
   const reply = new ReplyAssembler()
   const offersTools = request.tools !== undefined && request.tools.length > 0
   try {
@@ -354,13 +434,19 @@ export async function callModel(llm: LlmFace, request: CallRequest): Promise<Cal
       maxTokens: request.config.maxTokens,
       signal: controller.signal,
     }
-    // Only send a reasoning effort when the user asked for one: gateways disagree
-    // on whether they accept the parameter at all.
-    const effort = request.route.reasoningEffort !== undefined ? request.route.reasoningEffort : request.config.reasoningEffort
-    if (effort !== '') options.reasoningEffort = effort
     if (offersTools) options.tools = request.tools
+    const stopped = interrupted()
+    if (stopped !== null) return stopped
 
-    const iterator = llm.stream(options)[Symbol.asyncIterator]()
+    let stream: AsyncIterable<StreamChunk>
+    if (request.conversationEffort !== undefined) {
+      ({ stream, reasoning } = await conversationStream(llm, options, request.conversationEffort, request.route.sessionEffort))
+    } else {
+      const effort = request.route.reasoningEffort ?? request.config.reasoningEffort
+      if (effort !== '') options.reasoningEffort = effort
+      stream = llm.stream(options)
+    }
+    const iterator = stream[Symbol.asyncIterator]()
     let finished = false
     try {
       while (finished === false) {
@@ -396,8 +482,12 @@ export async function callModel(llm: LlmFace, request: CallRequest): Promise<Cal
   const blank = text.trim() === ''
   // Only a failure that left nothing behind: a partial answer keeps its old handling.
   if (upstreamError !== null && blank && calls.length === 0) return fail({ code: 'UPSTREAM', message: upstreamError })
-  if (offersTools && calls.length > 0) return { ok: true, text, toolCalls: calls, reply: reply.message(request.route, replayState), usage }
+  const success = (toolCalls: readonly ToolCall[]): CallResult => ({
+    ok: true, text, toolCalls, reply: reply.message(request.route, replayState), usage,
+    ...(reasoning !== undefined ? { reasoning } : {}),
+  })
+  if (offersTools && calls.length > 0) return success(calls)
   if (calls.length > 0 && blank) return fail({ code: 'TOOL_CALL' })
   if (blank) return fail({ code: 'EMPTY' })
-  return { ok: true, text, toolCalls: [], reply: reply.message(request.route, replayState), usage }
+  return success([])
 }

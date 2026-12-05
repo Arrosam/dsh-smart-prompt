@@ -6,7 +6,7 @@ import { improveDraft } from '../lib/orchestrate.js'
 // 2026-09-24: reasoning-model defaults. GLM-5.3-flash at the agent's effort=max
 // routinely outgrew the 60s timeout and burned the 2000-token budget on thinking
 // before any answer text, so every click could end in "no result". The plugin now
-// ships patient defaults and asks for its own shallow effort.
+// now ships higher timeout and token defaults.
 //
 // 2026-10-24: the default output-token cap per model call (maxTokens) is 32000; it was
 // 8192 (user decision). The other rules are unchanged: a positive finite number is used
@@ -77,11 +77,12 @@ test('an empty reasoningEffort falls back to low, an explicit one wins', () => {
   assert.equal(resolveConfig({ reasoningEffort: 'max' }).reasoningEffort, 'max')
 })
 
-test('the effort reaches the call and the certificate names the model once', async () => {
+test('a conversation refinement lets the host default the effort and the certificate names the model once', async () => {
   const llm = stubLlm(['修复这个 bug。'])
   const out = await refine(llm, resolveConfig({}))
   assert.equal(out.ok, true)
-  assert.equal(llm.calls[0].reasoningEffort, 'low')
+  assert.equal('reasoningEffort' in llm.calls[0], false)
+  assert.deepEqual(out.meta.reasoning, { requested: 'follow' })
   // The agent's default selection carries the provider prefix already; the
   // certificate must not render it twice ("zhipuai/zhipuai/...").
   assert.equal(out.meta.model, 'zhipuai/glm-5.3-flash')

@@ -4,12 +4,13 @@
  * @module dsh-smart-prompt/config
  */
 import z from '@deepseek-ai/schemastery';
-import { DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, MAX_LOOKUP_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, type Mode, type ModelSource } from './settings-fields.js';
+import { DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, MAX_LOOKUP_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, type ConversationEffort, type Mode, type ModelSource } from './settings-fields.js';
 export { DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, MAX_LOOKUP_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, type Mode, type ModelSource };
 /** Values the settings page edits; re-read on every request so a save applies at once. */
 export interface LiveSettings {
     readonly mode: Mode;
     readonly modelSource: ModelSource;
+    readonly conversationReasoningEffort: ConversationEffort;
     /** Dedicated route; both empty unless the user picked one. */
     readonly provider: string;
     readonly model: string;
@@ -61,6 +62,7 @@ export interface ResolvedConfig {
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     defaultMode: z<"standard" | "detailed" | "light", "standard" | "detailed" | "light", "volatile-defined">;
     modelSource: z<"conversation" | "dedicated", "conversation" | "dedicated", "volatile-defined">;
+    conversationReasoningEffort: z<"follow" | "low" | "medium" | "high" | "xhigh" | "max", "follow" | "low" | "medium" | "high" | "xhigh" | "max", "volatile-defined">;
     lightMaxRatio: z<number, number, "defined">;
     standardMaxRatio: z<number, number, "defined">;
     acceptanceCriteria: z<boolean, boolean, "defined">;
@@ -90,6 +92,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
 }>>, Schemastery.ObjectT<NoInfer<{
     defaultMode: z<"standard" | "detailed" | "light", "standard" | "detailed" | "light", "volatile-defined">;
     modelSource: z<"conversation" | "dedicated", "conversation" | "dedicated", "volatile-defined">;
+    conversationReasoningEffort: z<"follow" | "low" | "medium" | "high" | "xhigh" | "max", "follow" | "low" | "medium" | "high" | "xhigh" | "max", "volatile-defined">;
     lightMaxRatio: z<number, number, "defined">;
     standardMaxRatio: z<number, number, "defined">;
     acceptanceCriteria: z<boolean, boolean, "defined">;

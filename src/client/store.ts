@@ -6,6 +6,7 @@
  * @module dsh-smart-prompt/client/store
  */
 
+import type { ReasoningReport } from '../llm-call.js'
 import type { Mode } from '../settings-fields.js'
 
 /** Minimal composer action face the plugin uses. */
@@ -44,6 +45,7 @@ export interface Meta {
    * cache-miss input, cache-hit input, output. Absent when no call reported usage.
    */
   usage?: { input: number; cached: number; output: number }
+  reasoning?: ReasoningReport
 }
 
 /**

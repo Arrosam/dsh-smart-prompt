@@ -13,10 +13,11 @@
  */
 import { type Mode, type ResolvedConfig } from './config.js';
 import { type SessionsFace } from './history.js';
-import { type CallFailure, type LlmFace, type Route } from './llm-call.js';
+import { type CallFailure, type LlmFace, type ReasoningReport, type Route, type RouteSources } from './llm-call.js';
 import { type WebFace } from './lookups.js';
 import { type SeamAnswer } from './questions.js';
 import { type UsageReport } from './refine-chat.js';
+import { type ConversationEffort } from './settings-fields.js';
 import { type Stardea } from './stardea.js';
 import type { AnswerMemory } from './answer-memory.js';
 import { type KnowledgeStore } from './workspace-knowledge.js';
@@ -63,6 +64,8 @@ export interface ImproveMeta {
     lookups: number;
     /** Tokens of every model call of the refinement, Stardea included; absent when no call reported any. */
     usage?: UsageReport;
+    /** Effort for the model response that supplied the final rewrite. */
+    reasoning?: ReasoningReport;
 }
 /** Success payload. */
 export interface ImproveOk {
@@ -105,10 +108,7 @@ export interface ImproveDeps {
         reasoningEffort?: unknown;
     } | undefined;
     /** Model picked in the request's conversation, when the host can say. */
-    readonly conversationModel?: (sessionId: string) => {
-        provider?: unknown;
-        model?: unknown;
-    } | undefined;
+    readonly conversationModel?: (sessionId: string) => RouteSources['conversation'];
     /** Route captured from the live `llm/stream` waterfall, when one has been seen. */
     readonly lastRoute?: Route | null;
     readonly sessions?: SessionsFace | undefined;
@@ -142,6 +142,7 @@ export interface ImproveInput {
     readonly sessionId: string;
     readonly mode: Mode;
     readonly signal: AbortSignal;
+    readonly conversationReasoningEffort?: ConversationEffort;
     /** Most follow-up questions to ask; 0 asks none. */
     readonly maxQuestions?: number;
     /** The draft's attachments, as the composer serialized them. */

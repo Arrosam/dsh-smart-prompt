@@ -13,7 +13,7 @@ import { hostModule } from './host-modules.js'
 import { claimOnboarding, dismissOnboarding, useOnboardingOpen } from './onboarding.js'
 import { applyRefine, cancelRefine, draftBaseline, draftMatches, expireFailure, failedIterate, iterateRefine, retryRefine, revertRefine, runImprove } from './refine.js'
 import { useRefineShortcut } from './shortcut.js'
-import { MODE_COPY } from './settings.js'
+import { effortLabel, MODE_COPY } from './settings.js'
 import { clear, storeFor, subscribe, type AttachmentSerializer, type InputActionsFace, type Meta } from './store.js'
 import { autoSuggest, clickSuggest, closeOnEdit, dismissSuggest, doubtSuggestions, pickSuggestion, requestMoreSuggestions, retireSuggestions } from './suggest.js'
 import { SUGGEST_COLUMNS, SUGGEST_RAYS } from './styles.js'
@@ -616,6 +616,21 @@ function tokenReport(usage: NonNullable<Meta['usage']>): string {
   return String(usage.input) + '(' + String(usage.cached) + ') - ' + String(usage.output)
 }
 
+const EFFORT_FALLBACK_COPY = {
+  'unsupported-override': 'effortUnsupported',
+  'unsupported-session': 'effortSessionUnsupported',
+  'capabilities-unavailable': 'effortCapabilitiesUnavailable',
+} as const
+
+function reasoningText(report: Meta['reasoning'], t: TFn): string {
+  if (report === undefined) return ''
+  const requested = effortLabel(report.requested, t)
+  const effective = effortLabel(report.effective, t)
+  const value = report.requested === report.effective ? effective : requested + ' → ' + effective
+  const reason = report.fallback !== undefined ? ' (' + t(EFFORT_FALLBACK_COPY[report.fallback]) + ')' : ''
+  return ' \u00b7 ' + t('settingsEffort') + ' ' + value + reason
+}
+
 /** Human-readable certificate: "保真 12/12 · 1.4x · 2.1s · tokens 1200(3400) - 560". */
 function certificate(meta: Meta, t: TFn): string {
   const parts: string[] = []
@@ -648,12 +663,12 @@ function sameBubble(a: Bubble | null, b: Bubble | null): boolean {
 
 function bubbleFor(state: ReturnType<typeof storeFor> | null, phase: string, hidden: boolean, t: TFn): Bubble | null {
   if (state === null || hidden) return null
-  if (phase === 'pending') return { kind: 'pending', text: t('pendingStatus') }
+  if (phase === 'pending') return { kind: 'pending', text: t('pendingStatus') + reasoningText(state.meta?.reasoning, t) }
   if (phase !== 'done' && phase !== 'error') return null
   if (phase === 'error') return { kind: 'error', text: state.error !== null ? state.error : t('err_UNKNOWN') }
   const meta = state.meta
   const note = meta !== null && meta.note !== '' ? t('preserved') + ' ' + meta.note : ''
-  return { kind: 'done', text: t('done') + (meta !== null ? ' \u00b7 ' + certificate(meta, t) : '') + (note !== '' ? ' \u00b7 ' + note : '') }
+  return { kind: 'done', text: t('done') + (meta !== null ? reasoningText(meta.reasoning, t) + ' \u00b7 ' + certificate(meta, t) : '') + (note !== '' ? ' \u00b7 ' + note : '') }
 }
 
 /**
@@ -733,7 +748,7 @@ export function StatusBar(props: { sessionId?: string; t: TFn }): React.ReactEle
     'data-kind': visible.kind,
     'data-state': bubble === null ? 'leaving' : 'entering',
   },
-  React.createElement('span', { className: 'dip-bar-text', role: visible.kind === 'pending' ? 'status' : undefined }, visible.text),
+  React.createElement('span', { className: 'dip-bar-text', title: visible.kind !== 'error' ? visible.text : undefined, role: visible.kind === 'pending' ? 'status' : undefined }, visible.text),
   canRetry
     ? capsuleButton('dip-bar-retry', 'retry', t('retryFailedTitle'), t('retry'), onRetry)
     : null,

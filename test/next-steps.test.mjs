@@ -135,10 +135,11 @@ function post(route, endpoint, payload) {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 test('NS-7 POST /suggest: get, then get again (no call), then more; bad bodies are refused', async () => {
-  const { route, llm } = mountPlugin({}, [reply('A1', 'A2'), reply('B1', 'B2')])
+  const { route, llm } = mountPlugin({ reasoningEffort: 'medium', conversationReasoningEffort: 'max' }, [reply('A1', 'A2'), reply('B1', 'B2')])
   const first = await post(route, 'suggest', { sessionId: 's1', request: 'get' })
   assert.deepEqual([first.ok, first.suggestions], [true, ['A1', 'A2']])
   assert.equal(typeof first.key, 'string')
+  assert.equal(llm.calls[0].reasoningEffort, 'medium', 'suggestions retain the legacy effort')
   const again = await post(route, 'suggest', { sessionId: 's1', request: 'get' })
   assert.deepEqual(again.suggestions, ['A1', 'A2'])
   assert.equal(llm.calls.length, 1)

@@ -523,7 +523,10 @@ test('the section shows the mode and model-source choices from the saved setting
   const { renderer } = await mountSection(entry)
   const segmented = renderer.root.findAll((n) => n.props['data-segmented'] !== undefined)
   assert.deepEqual(segmented.map((n) => n.props['data-value']), ['light', 'conversation'])
-  assert.equal(renderer.root.findAll((n) => n.type === 'select').length, 0, 'no model picker for the conversation source')
+  const selects = renderer.root.findAllByType('select')
+  assert.deepEqual(selects.map((select) => select.props['aria-label']), ['settingsConversationEffort'], 'only the effort picker is shown')
+  assert.equal(selects[0].props.value, 'follow')
+  assert.deepEqual(selects[0].findAllByType('option').map((option) => option.props.value), ['follow', 'low', 'medium', 'high', 'xhigh', 'max'])
 })
 
 test('choosing a dedicated model stages provider, model and its default effort', async () => {

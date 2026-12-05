@@ -15,9 +15,9 @@
 
 import React from 'react'
 import {
-  DEFAULT_AUTO_SUGGEST, DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, DEFAULT_MODE, DEFAULT_MODEL_SOURCE, DEFAULT_REFINE_SHORTCUT,
+  CONVERSATION_EFFORT_VALUES, DEFAULT_AUTO_SUGGEST, DEFAULT_CONVERSATION_EFFORT, DEFAULT_LOOKUP_ROUNDS, DEFAULT_MAX_QUESTIONS, DEFAULT_MODE, DEFAULT_MODEL_SOURCE, DEFAULT_REFINE_SHORTCUT,
   DEFAULT_STARDEA_IDEAS, DEFAULT_STARDEA_ROUNDS, DEFAULT_STARDEA_WEB_SEARCH, MAX_LOOKUP_ROUNDS, MAX_STARDEA_IDEAS, MAX_STARDEA_ROUNDS,
-  MIN_LOOKUP_ROUNDS, MIN_MAX_QUESTIONS, MIN_STARDEA_IDEAS, MIN_STARDEA_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, REFINE_SHORTCUT_PATTERN, isOneOf, refineShortcutOf, type Mode, type ModelSource as Source,
+  MIN_LOOKUP_ROUNDS, MIN_MAX_QUESTIONS, MIN_STARDEA_IDEAS, MIN_STARDEA_ROUNDS, MODE_VALUES, MODEL_SOURCE_VALUES, REFINE_SHORTCUT_PATTERN, isOneOf, refineShortcutOf, type ConversationEffort, type Mode, type ModelSource as Source,
 } from '../settings-fields.js'
 import type { TFn } from './components.js'
 import { isShortcutComposition, refineShortcutFromKey } from './shortcut.js'
@@ -34,6 +34,7 @@ export const FIELD = {
   provider: 'provider',
   model: 'model',
   effort: 'dedicatedReasoningEffort',
+  conversationEffort: 'conversationReasoningEffort',
   maxQuestions: 'maxQuestions',
   lookupRounds: 'sessionLookupRounds',
   stardeaIdeas: 'stardeaIdeas',
@@ -149,6 +150,7 @@ export interface SettingsState extends Shell {
   provider: string
   model: string
   effort: string
+  conversationEffort: ConversationEffort
   /** Draft text of the question cap; empty means the default. */
   maxQuestions: string
   /** Draft text of the rewrite's session lookup round limit; empty means the default. */
@@ -168,7 +170,13 @@ export interface SettingsState extends Shell {
 /** Separator inside the `<select>` value; provider/model ids never contain it. */
 const ROUTE_SEP = '\u0000'
 
-/** Mode and source fields store a closed set; anything else reads as the default. */
+/** Session projections may also carry adapter-specific ids. */
+export function effortLabel(value: string | undefined, t: TFn): string {
+  if (value === undefined) return t('settingsEffortDefault')
+  return isOneOf(value, CONVERSATION_EFFORT_VALUES) ? t('effort_' + value) : value
+}
+
+/** Mode, source and conversation effort fields store a closed set; anything else reads as the default. */
 function pick<T extends string>(text: string, allowed: readonly T[], fallback: T): T {
   return isOneOf(text, allowed) ? text : fallback
 }
@@ -192,6 +200,7 @@ export function settingsSection(
     primitives.settingsTextField(FIELD.provider),
     primitives.settingsTextField(FIELD.model),
     primitives.settingsTextField(FIELD.effort),
+    primitives.settingsTextField(FIELD.conversationEffort),
     ...NUMBER_KEYS.map((key) => primitives.settingsNumberField(NUMBER_FIELDS[key].field)),
     settingsFlagField(FIELD.stardeaWeb),
     settingsFlagField(FIELD.autoSuggest),
@@ -222,6 +231,7 @@ export function settingsSection(
       provider,
       model,
       effort: form.field(FIELD.effort).text,
+      conversationEffort: pick(form.field(FIELD.conversationEffort).text, CONVERSATION_EFFORT_VALUES, DEFAULT_CONVERSATION_EFFORT),
       ...numbers,
       stardeaWebSearch: flagOf(form.field(FIELD.stardeaWeb).text, DEFAULT_STARDEA_WEB_SEARCH),
       autoSuggest: flagOf(form.field(FIELD.autoSuggest).text, DEFAULT_AUTO_SUGGEST),
@@ -274,6 +284,9 @@ export function settingsSection(
       base.edit(FIELD.effort, effort)
     },
     setEffort: (effort) => { base.edit(FIELD.effort, effort) },
+    setConversationEffort: (effort) => {
+      if (isOneOf(effort, CONVERSATION_EFFORT_VALUES)) base.edit(FIELD.conversationEffort, effort)
+    },
     setMaxQuestions: (text) => { base.edit(FIELD.maxQuestions, text) },
     setLookupRounds: (text) => { base.edit(FIELD.lookupRounds, text) },
     setStardeaIdeas: (text) => { base.edit(FIELD.stardeaIdeas, text) },
@@ -302,6 +315,7 @@ export interface SettingsActions {
   setSource(source: Source): void
   setRoute(provider: string, model: string, effort: string): void
   setEffort(effort: string): void
+  setConversationEffort(effort: string): void
   setMaxQuestions(text: string): void
   setLookupRounds(text: string): void
   setStardeaIdeas(text: string): void
@@ -491,7 +505,14 @@ export function SettingsSection(primitives: Primitives): (props: SettingsProps) 
         state.provider === '' || state.model === ''
           ? React.createElement('p', { className: 'dip-set-error' }, t('settingsPickModelRequired'))
           : null)
-      : null,
+      : row(t('settingsConversationEffort'), t('settingsConversationEffortHint'),
+        React.createElement('select', {
+          className: 'dip-set-select',
+          'aria-label': t('settingsConversationEffort'),
+          value: state.conversationEffort,
+          disabled,
+          onChange: (event: React.ChangeEvent<HTMLSelectElement>) => { props.setConversationEffort(event.target.value) },
+        }, CONVERSATION_EFFORT_VALUES.map((value) => React.createElement('option', { key: value, value }, effortLabel(value, t))))),
     numberRow('maxQuestions', props.setMaxQuestions),
     numberRow('lookupRounds', props.setLookupRounds),
     numberRow('stardeaIdeas', props.setStardeaIdeas),

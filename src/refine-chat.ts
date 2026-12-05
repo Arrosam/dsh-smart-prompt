@@ -15,6 +15,7 @@
  */
 
 import type { ResolvedConfig } from './config.js'
+import type { ConversationEffort } from './settings-fields.js'
 import {
   assistantTextMessage, callModel, toolResultMessage, userMessage,
   type CallResult, type LlmFace, type Route, type TokenUsage, type ToolCall,
@@ -63,6 +64,7 @@ export interface Turn { readonly text: string; readonly content?: readonly unkno
 export interface ChatSetup {
   readonly llm: LlmFace
   readonly route: Route
+  readonly conversationEffort?: ConversationEffort | undefined
   readonly config: ResolvedConfig
   /** The system prompt, given whether the conversation offers tools. */
   readonly system: (withTools: boolean) => string
@@ -173,6 +175,7 @@ export class RefineChat {
       const tools = this.withTools ? this.setup.lookups.tools() : []
       const result = await callModel(this.setup.llm, {
         route: this.setup.route, config: this.setup.config, signal,
+        conversationEffort: this.setup.conversationEffort,
         system: this.setup.system(this.withTools),
         messages: this.withTools ? this.nativeMessages() : this.plainMessages(),
         ...(tools.length > 0 ? { tools } : {}),

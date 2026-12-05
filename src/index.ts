@@ -166,15 +166,16 @@ export function apply(ctx: HostContext, rawConfig: unknown): void {
   // The model picked in one conversation: the host's durable `modelSelection` session
   // projection (`next` = pending pick, else the last request's route). Read structurally
   // and defensively — on hosts without it the route falls back to the default model.
-  const conversationModel = (sessionId: string): { provider?: unknown; model?: unknown } | undefined => {
+  const conversationModel: NonNullable<ImproveDeps['conversationModel']> = (sessionId) => {
     const sessions = service('sessions') as { get?: (id: string) => unknown } | undefined
     const projections = service('sessionProjections') as { stateOf?: (session: unknown, key: string) => unknown } | undefined
     if (typeof sessions?.get !== 'function' || typeof projections?.stateOf !== 'function') return undefined
     try {
       const session = sessions.get(sessionId)
       if (session === undefined) return undefined
+      type Selection = ReturnType<NonNullable<ImproveDeps['conversationModel']>>
       const state = projections.stateOf(session, 'modelSelection') as
-        { pending?: { provider?: unknown; model?: unknown } | null; lastUsed?: { provider?: unknown; model?: unknown } | null } | undefined
+        { pending?: Selection | null; lastUsed?: Selection | null } | undefined
       return state?.pending ?? state?.lastUsed ?? undefined
     } catch {
       return undefined
@@ -408,6 +409,7 @@ export function apply(ctx: HostContext, rawConfig: unknown): void {
       config,
       {
         draft, sessionId, mode, signal: runSignal, attachments,
+        conversationReasoningEffort: settings.conversationReasoningEffort,
         maxQuestions: settings.maxQuestions,
         lookupRounds: settings.sessionLookupRounds,
         stardeaIdeas: settings.stardeaIdeas,

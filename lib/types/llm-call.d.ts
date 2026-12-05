@@ -14,6 +14,7 @@
  * @module dsh-smart-prompt/llm-call
  */
 import type { ResolvedConfig } from './config.js';
+import type { ConversationEffort } from './settings-fields.js';
 /**
  * The model-request shape this plugin builds, declared structurally.
  *
@@ -94,9 +95,24 @@ export type StreamChunk = {
 } | {
     readonly type: string;
 };
-/** The slice of `ctx.llm` this plugin uses. */
+interface ModelInfo {
+    readonly reasoning?: {
+        readonly efforts: readonly {
+            readonly id: string;
+        }[];
+        readonly defaultEffort?: string;
+    };
+}
+type CallControls = Pick<GenerateOptions, 'reasoningEffort' | 'maxTokens' | 'temperature'>;
+type CallConfig = Pick<GenerateOptions, 'provider' | 'model'> & CallControls;
+/** The slice of `ctx.llm` this plugin uses. Capability APIs are optional on older hosts. */
 export interface LlmFace {
     stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
+    resolveModelInfo?(provider: string, model: string, signal?: AbortSignal): Promise<ModelInfo>;
+    prepareCall?(config: CallConfig, signal?: AbortSignal, configure?: (controls: CallControls, info: ModelInfo) => CallControls): Promise<{
+        config: CallConfig;
+        stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
+    }>;
 }
 /**
  * One resolved provider/model route. `reasoningEffort`, when present, overrides the
@@ -106,6 +122,15 @@ export interface Route {
     readonly provider: string;
     readonly model: string;
     readonly reasoningEffort?: string;
+    /** Explicit effort from the session that supplied this route, if it had one. */
+    readonly sessionEffort?: string;
+}
+/** Reasoning controls for the conversation-model response that produced a rewrite. */
+export interface ReasoningReport {
+    readonly requested: ConversationEffort;
+    /** Absent when the host cannot report a concrete model default. */
+    readonly effective?: string;
+    readonly fallback?: 'unsupported-override' | 'unsupported-session' | 'capabilities-unavailable';
 }
 /** Why a call produced no usable text. */
 export type CallFailure = {
@@ -132,6 +157,7 @@ export type CallResult = {
     readonly toolCalls: readonly ToolCall[];
     readonly reply: unknown;
     readonly usage: TokenUsage | undefined;
+    readonly reasoning?: ReasoningReport;
 } | {
     readonly ok: false;
     readonly failure: CallFailure;
@@ -147,6 +173,7 @@ export interface CallRequest {
     readonly tools?: readonly ToolSchema[];
     readonly config: ResolvedConfig;
     readonly signal: AbortSignal;
+    readonly conversationEffort?: ConversationEffort | undefined;
 }
 /** Reason a route could not be resolved. */
 export declare class NoRouteError extends Error {
@@ -190,7 +217,9 @@ export interface RouteSources {
         reasoningEffort?: unknown;
     }) | undefined;
     /** Model picked in this conversation (next request, else last used). */
-    readonly conversation?: RouteLike;
+    readonly conversation?: RouteLike & {
+        reasoningEffort?: unknown;
+    };
     /** The harness default-model selection. */
     readonly defaults?: RouteLike;
     /** Route captured from the most recent real model call. */

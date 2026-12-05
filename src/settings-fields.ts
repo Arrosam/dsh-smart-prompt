@@ -17,6 +17,10 @@ export const MODE_VALUES = ['standard', 'detailed', 'light'] as const
 /** Settings-page model-source choices, in display order. */
 export const MODEL_SOURCE_VALUES = ['conversation', 'dedicated'] as const
 
+export const CONVERSATION_EFFORT_VALUES = ['follow', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ConversationEffort = typeof CONVERSATION_EFFORT_VALUES[number]
+export const DEFAULT_CONVERSATION_EFFORT: ConversationEffort = 'follow'
+
 /** Enhancement mode. */
 export type Mode = typeof MODE_VALUES[number]
 /** Which model refines the prompt. */

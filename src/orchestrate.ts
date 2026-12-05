@@ -17,7 +17,7 @@ import { splitCommand } from './command.js'
 import { maxRatioFor, type Mode, type ResolvedConfig } from './config.js'
 import { checkFidelity, fidelityNote, reinjectionBlock, repairClause } from './fidelity.js'
 import { collectTurns, formatHistoryBlock, liveMessages, type HistoryTurn, type SessionsFace } from './history.js'
-import { NoRouteError, resolveRoute, type CallFailure, type LlmFace, type Route } from './llm-call.js'
+import { NoRouteError, resolveRoute, type CallFailure, type LlmFace, type ReasoningReport, type Route, type RouteSources } from './llm-call.js'
 import { charLength, formatRatio, lengthRepairClause, lengthVerdict } from './length-gate.js'
 import { Lookups, RoundBudget, WebLookup, type LookupSource, type WebFace } from './lookups.js'
 import { normalizeOutput } from './normalize.js'
@@ -31,7 +31,7 @@ import { answeredQuestions, formatAnswers, parseRewrite, questionId, type SeamAn
 import { contextTrigger } from './context-trigger.js'
 import { RefineChat, type UsageReport } from './refine-chat.js'
 import { SessionLookup } from './session-lookup.js'
-import { DEFAULT_STARDEA_IDEAS } from './settings-fields.js'
+import { DEFAULT_CONVERSATION_EFFORT, DEFAULT_STARDEA_IDEAS, type ConversationEffort } from './settings-fields.js'
 import { IdeaBook, parseIdeas, type Stardea, type StardeaOutcome } from './stardea.js'
 import type { AnswerMemory } from './answer-memory.js'
 import { knowledgeBlock, loadKnowledge, parseKnowledgeUpdate, type KnowledgeStore, type LoadedKnowledge } from './workspace-knowledge.js'
@@ -73,6 +73,8 @@ export interface ImproveMeta {
   lookups: number
   /** Tokens of every model call of the refinement, Stardea included; absent when no call reported any. */
   usage?: UsageReport
+  /** Effort for the model response that supplied the final rewrite. */
+  reasoning?: ReasoningReport
 }
 
 /** Success payload. */
@@ -110,7 +112,7 @@ export interface ImproveDeps {
   /** The settings-page dedicated model, present only when that source is selected. */
   readonly dedicated?: { provider?: unknown; model?: unknown; reasoningEffort?: unknown } | undefined
   /** Model picked in the request's conversation, when the host can say. */
-  readonly conversationModel?: (sessionId: string) => { provider?: unknown; model?: unknown } | undefined
+  readonly conversationModel?: (sessionId: string) => RouteSources['conversation']
   /** Route captured from the live `llm/stream` waterfall, when one has been seen. */
   readonly lastRoute?: Route | null
   readonly sessions?: SessionsFace | undefined
@@ -145,6 +147,7 @@ export interface ImproveInput {
   readonly sessionId: string
   readonly mode: Mode
   readonly signal: AbortSignal
+  readonly conversationReasoningEffort?: ConversationEffort
   /** Most follow-up questions to ask; 0 asks none. */
   readonly maxQuestions?: number
   /** The draft's attachments, as the composer serialized them. */
@@ -345,6 +348,7 @@ export async function improveDraft(deps: ImproveDeps, cfg: ResolvedConfig, input
     : memo !== undefined ? [answersPrompt()] : []
   const chat = new RefineChat({
     llm, route, config: cfg,
+    conversationEffort: route.reasoningEffort === undefined ? input.conversationReasoningEffort ?? DEFAULT_CONVERSATION_EFFORT : undefined,
     lookups: new Lookups([...sources.session, ...sources.web]),
     system: (withTools) => buildSystemPrompt(input.mode, cfg, [...instructions, ...attachmentExtra, ...(withTools ? [lookupPrompt(lookupRounds)] : [])]),
   })
@@ -372,6 +376,7 @@ export async function improveDraft(deps: ImproveDeps, cfg: ResolvedConfig, input
     content: attachmentContent,
   }, rewriteBudget, rewriteTools, input.signal)
   if (!first.ok) return failureOf(first.failure, cfg)
+  let reasoning = first.reasoning
   let parsed = parseRewrite(first.text, ask !== undefined ? questionsForReply(policy, questionsLeft) : 0)
   enhanced = normalizeOutput(parsed.text)
   if (enhanced === '') return refuse(ERR.EMPTY_OUTPUT, MESSAGE.UNUSABLE_OUTPUT)
@@ -427,6 +432,7 @@ export async function improveDraft(deps: ImproveDeps, cfg: ResolvedConfig, input
     const folded = normalizeOutput(parsed.text)
     if (folded === '') return refuse(ERR.EMPTY_OUTPUT, MESSAGE.UNUSABLE_OUTPUT)
     enhanced = folded
+    reasoning = next.reasoning
   }
 
   // The length budget covers what the user supplied: the draft plus their answers.
@@ -448,6 +454,7 @@ export async function improveDraft(deps: ImproveDeps, cfg: ResolvedConfig, input
       const repaired = cleanRewrite(repair.text)
       if (repaired !== '') {
         enhanced = repaired
+        reasoning = repair.reasoning
         fidelity = checkFidelity(anchors, enhanced)
       }
     }
@@ -496,6 +503,7 @@ export async function improveDraft(deps: ImproveDeps, cfg: ResolvedConfig, input
       questions: { asked: recalledAsked + askedCount, answered: memo !== undefined ? memo.answered.length : 0 },
       lookups: lookupsUsed,
       ...(usage !== undefined ? { usage } : {}),
+      ...(reasoning !== undefined ? { reasoning } : {}),
     },
   }
 }

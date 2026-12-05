@@ -101,7 +101,7 @@ function stubFetch(replies) {
 }
 
 const meta = { mode: 'standard', model: 'p/m', ratio: 1.4, ratioLabel: '1.4x', elapsedMs: 2100, anchors: { total: 0, kept: 0, reinjected: 0 }, note: '', contextUsed: 'none' }
-const okReply = (text = REWRITTEN, elapsedMs = 2100) => () => ({ json: async () => ({ ok: true, text, meta: { ...meta, elapsedMs } }) })
+const okReply = (text = REWRITTEN, elapsedMs = 2100, reasoning) => () => ({ json: async () => ({ ok: true, text, meta: { ...meta, elapsedMs, reasoning } }) })
 const failReply = () => ({ json: async () => ({ ok: false, code: 'UPSTREAM_X', message: 'gateway exploded' }) })
 
 async function act(fn) { await TestRenderer.act(async () => { await fn() }) }
@@ -560,6 +560,30 @@ test('SN-10 [State error->busy->done] a failed refine retried from the bubble sh
 })
 
 // ================================================================ sessions are independent
+
+test('reasoning fallback is shown with the pending result and after Apply, only in the original session', async () => {
+  const env = await bootClient()
+  const net = stubFetch(['hold'])
+  try {
+    const h = host(env)
+    await h.open(A)
+    await h.click()
+    h.edit(A, 'Changed draft')
+    await h.navigate.rerender.leave()
+    await act(() => net.held[0](okReply(REWRITTEN, 2100, { requested: 'max', effective: 'xhigh', fallback: 'unsupported-override' })()))
+    assert.equal(h.bar.toJSON(), null)
+    await h.navigate.rerender.back(A)
+    const text = () => h.bar.root.findByProps({ className: 'dip-bar-text' }).children.join('')
+    assert.equal(h.active('pending').length, 1)
+    assert.match(text(), /effort_max → effort_xhigh \(effortUnsupported\)/)
+    await act(() => h.capsule('dip-apply')[0].props.onClick())
+    assert.equal(h.active('done').length, 1)
+    assert.match(text(), /effort_max → effort_xhigh \(effortUnsupported\)/)
+    await h.navigate.rerender.leave()
+    assert.equal(h.bar.toJSON(), null, 'no exit animation carrying the report into B')
+    await h.unmountAll()
+  } finally { net.restore() }
+})
 
 test('SN-11 [EP session] B shows its own success bubble after A\'s was shown; returning to A shows nothing', async () => {
   const env = await bootClient()

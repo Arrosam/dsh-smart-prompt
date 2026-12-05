@@ -319,12 +319,11 @@ const SCENARIOS = [
 
 /**
  * Requirement changes made after 1.0.1 that hold in every mode, so they are not part of
- * "behaves exactly as before" (R10-R12): the default output-token cap per model call
- * (maxTokens) is 32000, it was 8192. The 1.0.1 build resolves the old default, so the oracle
- * gets the new one. No scenario sets maxTokens itself, so overriding it never hides a
- * scenario's own value.
+ * "behaves exactly as before" (R10-R12). The output-token cap is now 32000. Conversation
+ * calls follow the session by default, so with no selection or capability API the fixture
+ * sends no effort. Apply both defaults to the 1.0.1 oracle, which used 8192 and 'low'.
  */
-const SINCE_BEFORE = { maxTokens: 32000 }
+const SINCE_BEFORE = { maxTokens: 32000, reasoningEffort: '' }
 
 /** An outcome without its wall-clock time. */
 const settled = (out) => (out.ok ? { ...out, meta: { ...out.meta, elapsedMs: 0 } } : out)
@@ -360,7 +359,9 @@ async function play(build, mode, scenario) {
     const llm = stubLlm([...attempt.script])
     const ask = attempt.noAsk === true ? null : stubAsk(attempt.cards({ controller, ideas }))
     const out = await run({ llm, ask, controller, answers: memory, mode, improve: build.improveDraft, config, ...attempt.over })
-    attempts.push({ calls: llm.calls, cards: ask === null ? null : ask.asked, outcome: settled(out) })
+    const outcome = settled(out)
+    if (build === BEFORE && outcome.ok) outcome.meta.reasoning = { requested: 'follow' }
+    attempts.push({ calls: llm.calls, cards: ask === null ? null : ask.asked, outcome })
   }
   return renumberIds({ attempts, ideas })
 }

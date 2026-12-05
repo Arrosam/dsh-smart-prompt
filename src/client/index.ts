@@ -280,10 +280,11 @@ export function apply(ctx: ClientContext): void {
   // Floating over the transcript, just above the composer card: the certificate bubble.
   registerComposerEntry(ctx, SLOT.bar, 'dsh-smart-prompt-bar',
     (sessionId) => ({ sessionId }),
-    (slotProps) => React.createElement(StatusBar, {
-      sessionId: slotProps !== undefined && typeof slotProps.sessionId === 'string' ? slotProps.sessionId : undefined,
-      t,
-    } as never),
+    (slotProps) => {
+      const sessionId = typeof slotProps?.sessionId === 'string' ? slotProps.sessionId : undefined
+      // Reset the exit animation when this slot is reused for another session.
+      return React.createElement(StatusBar, { key: sessionId, sessionId, t })
+    },
     'status bar', 'status bar')
 
   // In the composer, above its card: the next-step suggestions. A dock entry rather than an overlay

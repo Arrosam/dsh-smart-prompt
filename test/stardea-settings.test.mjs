@@ -549,7 +549,7 @@ test('SS-30 [EP specs] number fields in order maxQuestions, sessionLookupRounds,
   const { entry, record } = await bootSection()
   assert.ok(entry !== undefined)
   assert.deepEqual(record.numberFields, ['maxQuestions', 'sessionLookupRounds', 'stardeaIdeas', 'stardeaRounds'])
-  assert.deepEqual([...record.textFields].sort(), ['dedicatedReasoningEffort', 'defaultMode', 'model', 'modelSource', 'provider'])
+  assert.deepEqual([...record.textFields].sort(), ['conversationReasoningEffort', 'dedicatedReasoningEffort', 'defaultMode', 'model', 'modelSource', 'provider'])
   const web = record.specs.find((s) => s.field === 'stardeaWebSearch')
   assert.ok(web !== undefined, 'the boolean spec is passed to the form model')
   assert.equal(typeof web.format, 'function')

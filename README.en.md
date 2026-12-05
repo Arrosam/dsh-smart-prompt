@@ -256,11 +256,13 @@ Set it in the profile's `cordis.patch.yml`:
         lengthGate: true
         provider: ''               # set together with model to override the session model
         model: ''
-        reasoningEffort: low        # default low: rewrites are shallow tasks; off/high/max also accepted
+        conversationReasoningEffort: follow  # follow | low | medium | high | xhigh | max
         logFailures: true
 ```
 
 **Model routing**: explicit `provider` + `model` → `agentDefaultModel`'s current selection → the last route seen on the live waterfall. If none resolves, it fails loudly and the draft is untouched.
+
+In the plugin settings, **Conversation model reasoning effort** controls prompt improvements when **Conversation model** is selected. **Follow session** uses the session's explicit effort if supported, otherwise the model default. An unsupported fixed choice falls back in the same order for that improvement and stays saved. The status bar shows the effort used and the reason for any fallback. The legacy YAML `reasoningEffort` field still controls next-step suggestions that use the conversation model.
 
 ### Retune the prompts without touching code
 
