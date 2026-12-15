@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **DSH 0.3 compatibility**: DSH `0.3.0` removed `remote.session.modelCatalog()`, so on 0.3 the Plugins-page model picker (Model source → Dedicated) only showed an error. It now reads the same catalog from `remote.models.catalog()` (dsh-api-settings-controller); the catalog shape is unchanged. There is no fallback to the old call, so the package now declares `engines.dsh: ">=0.3.0-rc.2 <2"` and DSH 0.2 reports it as incompatible instead of loading a broken picker.
+
 ## 1.4.1
 
 - **Both Shift keys on an empty composer open the next-step suggestions**: the both-Shift chord now does exactly what a click on the ✦ star does. On an empty (or whitespace-only) composer that opens **What to ask next**, and a second chord closes it, like a second click; in 1.4.0 the chord did nothing there. With a draft it still refines. While the star is disabled (a command-only draft, or an empty composer before the agent's first finished reply or while it is replying) the chord still does nothing.

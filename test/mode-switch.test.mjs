@@ -40,7 +40,7 @@ const NS = 'dsh-smart-prompt'
 const BUTTON_ID = 'dsh-smart-prompt-button'
 const SLOT = { overlay: 'conversation.input.overlay', composer: 'conversation.composer', settings: 'plugins.bundle.config' }
 const CONFIG_FORMS = 'configForms'
-const REMOTE_SESSION = 'remote.session'
+const REMOTE_MODELS = 'remote.models'
 const PRIMITIVES_MODULE = '@deepseek-ai/dsh-client-ui-primitives'
 const MODE_FIELD = 'defaultMode'
 /** Host Config field recording that the first-use window was shown or dismissed (per profile). */
@@ -269,7 +269,7 @@ function fakePrimitives() {
   }
 }
 
-const REMOTE_SESSION_FACE = { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) }
+const REMOTE_MODELS_FACE = { catalog: async () => ({ ok: true, value: { groups: [] } }) }
 
 /**
  * Boot the bundle against a fake host. The translator echoes locale keys.
@@ -285,7 +285,7 @@ async function boot({ form, deferred = false, storage = memoryStorage(), primiti
   const env = { module, form, storage, primitives, registered: [], seats: [], locales: {}, injected: [], served: service !== undefined && !deferred, pending: [], disposers: [] }
   const provided = (name) => {
     if (name === CONFIG_FORMS) return env.served ? service : undefined
-    if (name === REMOTE_SESSION) return REMOTE_SESSION_FACE
+    if (name === REMOTE_MODELS) return REMOTE_MODELS_FACE
     return undefined
   }
   env.t = (k) => k

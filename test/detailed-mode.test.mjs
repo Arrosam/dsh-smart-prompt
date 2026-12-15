@@ -453,9 +453,9 @@ async function bootSettings(value) {
           whileServed(_namespaces, register) { return register() },
         }
       }
-      if (name === 'remote') return { get session() { throw new Error('cannot get remote.session without inject') } }
-      if (name === 'remote.session') {
-        return { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) }
+      if (name === 'remote') return { get models() { throw new Error('cannot get remote.models without inject') } }
+      if (name === 'remote.models') {
+        return { catalog: async () => ({ ok: true, value: { groups: [] } }) }
       }
       return undefined
     },

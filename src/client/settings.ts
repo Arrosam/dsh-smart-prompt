@@ -109,7 +109,7 @@ function flagOf(text: string, fallback: boolean): boolean {
   return text === FLAG_TEXT.on ? true : text === FLAG_TEXT.off ? false : fallback
 }
 
-/** One provider group of the host model catalog (`remote.session.modelCatalog()`). */
+/** One provider group of the host model catalog (`remote.models.catalog()`). */
 export interface CatalogGroup {
   readonly id: string
   readonly name: string

@@ -522,8 +522,8 @@ async function bootSection({ value = { defaultMode: 'standard', modelSource: 'co
   const scope = { getSnapshot: () => ({ status: 'ready', value, writable: true }), subscribe: () => () => {} }
   const { ctx, registered, locales } = fakeCtx({
     configForms: { get: () => scope, whileServed: (_ns, register) => register() },
-    remote: { get session() { throw new Error('cannot get property "remote.session" without inject') } },
-    'remote.session': { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) },
+    remote: { get models() { throw new Error('cannot get property "remote.models" without inject') } },
+    'remote.models': { catalog: async () => ({ ok: true, value: { groups: [] } }) },
   })
   await TestRenderer.act(async () => { module.apply(ctx) })
   const entry = registered.find((r) => r.options.name === 'plugins.bundle.config')

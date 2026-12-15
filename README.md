@@ -14,7 +14,7 @@ dsh plugin --profile web add dsh-smart-prompt
 
 Restart DSH. The ✦ button appears in the composer, just left of Send. No API key is needed: the plugin uses the models you have already set up in DSH.
 
-Verified on DSH **0.2.1-rc.3**: that release changed navigation and draft recovery, not the APIs this plugin uses, so no integration change was needed; the rc.3 Plugins-page path is reflected in the first-use hint.
+Requires DSH **0.3.0-rc.2** or later (`engines.dsh`): the Plugins-page model picker reads the host model catalog through `remote.models.catalog()`, which replaced `remote.session.modelCatalog()` in DSH 0.3. DSH 0.2 and earlier are not supported.
 
 To uninstall:
 

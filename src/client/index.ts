@@ -48,16 +48,17 @@ interface ConfigFormsFace {
 interface RemoteFace {
   $on?: (event: string, listener: () => void) => () => void
 }
-interface RemoteSessionFace {
-  modelCatalog?: () => Promise<{ ok: boolean; value?: { groups?: readonly CatalogGroup[] } }>
+interface RemoteModelsFace {
+  catalog?: () => Promise<{ ok: boolean; value?: { groups?: readonly CatalogGroup[] } }>
 }
 
 /**
- * The Remote `session` namespace is its own service, `remote.session`, provided once the
- * Host mounts it. Reading `remote.session` through the `remote` service throws unless the
- * plugin injects it, and injecting it would gate the composer button on it.
+ * The Remote `models` namespace (dsh-api-settings-controller, DSH 0.3+; it replaced
+ * `remote.session.modelCatalog`) is its own service, `remote.models`, provided once the Host
+ * mounts it. Reading `remote.models` through the `remote` service throws unless the plugin
+ * injects it, and injecting it would gate the composer button on it.
  */
-const REMOTE_SESSION_SERVICE = 'remote.session'
+const REMOTE_MODELS_SERVICE = 'remote.models'
 
 interface LocaleFace {
   register(namespace: string, dicts: { zh: Record<string, string>; en: Record<string, string> }): () => void
@@ -312,8 +313,8 @@ export function apply(ctx: ClientContext): void {
   const Section = primitives !== undefined ? SettingsSection(primitives) : undefined
   const loadCatalog = async (): Promise<readonly CatalogGroup[] | undefined> => {
     // Read at call time: the namespace may mount after this plugin applies.
-    const session = ctx.get?.(REMOTE_SESSION_SERVICE) as RemoteSessionFace | undefined
-    const response = await session?.modelCatalog?.()
+    const models = ctx.get?.(REMOTE_MODELS_SERVICE) as RemoteModelsFace | undefined
+    const response = await models?.catalog?.()
     return response?.ok === true ? response.value?.groups ?? [] : undefined
   }
   // DSH does not order client plugin start-up, so `configForms` may not exist yet when

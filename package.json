@@ -37,6 +37,9 @@
     "prompt-engineering",
     "prompt-enhancement"
   ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.2 <2"
+  },
   "peerDependencies": {
     "@deepseek-ai/dsh-llm": ">=0.1.0-rc <2",
     "@deepseek-ai/dsh-client-ui-slots": ">=0.1.0-rc <2",

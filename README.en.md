@@ -25,7 +25,7 @@ dsh plugin --profile web add github:Arrosam/dsh-smart-prompt
 # or straight from GitHub (prebuilt lib/ is committed — no local build needed)
 ```
 
-Restart `dsh web`; a **✦** appears in the composer tool row, left of the submit action. **Zero configuration** — no API key; it uses the harness's own model service and credential store. Requires `dsh >= 0.1.1-rc.2` (verified on `0.2.1-rc.3`).
+Restart `dsh web`; a **✦** appears in the composer tool row, left of the submit action. **Zero configuration** — no API key; it uses the harness's own model service and credential store. Requires `dsh >= 0.3.0-rc.2` (the Plugins-page model picker uses `remote.models.catalog()`, which replaced `remote.session.modelCatalog()` in DSH 0.3).
 
 ```sh
 dsh plugin --profile web remove dsh-smart-prompt   # uninstall

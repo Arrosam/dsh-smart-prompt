@@ -91,7 +91,7 @@ const NS = 'dsh-smart-prompt'
 const BUTTON_ID = 'dsh-smart-prompt-button'
 const OVERLAY_SLOT = 'conversation.input.overlay'
 const CONFIG_FORMS = 'configForms'
-const REMOTE_SESSION = 'remote.session'
+const REMOTE_MODELS = 'remote.models'
 const MODE_FIELD = 'defaultMode'
 /** Host Config field recording that the first-use window was shown or dismissed (per profile). */
 const ONBOARDING_FIELD = 'onboardingSeen'
@@ -278,7 +278,7 @@ function fakeForm(opts = {}) {
   return form
 }
 
-const REMOTE_SESSION_FACE = { modelCatalog: async () => ({ ok: true, value: { groups: [] } }) }
+const REMOTE_MODELS_FACE = { catalog: async () => ({ ok: true, value: { groups: [] } }) }
 
 /**
  * Boot the bundle against a fake host. The translator reads the registered dictionary of
@@ -297,7 +297,7 @@ async function boot({ form, lang = 'zh', viewport = VIEWPORT, withDocument = tru
   }
   const provided = (name) => {
     if (name === CONFIG_FORMS) return service
-    if (name === REMOTE_SESSION) return REMOTE_SESSION_FACE
+    if (name === REMOTE_MODELS) return REMOTE_MODELS_FACE
     return undefined
   }
   env.t = (key) => env.locales[NS]?.[lang]?.[key] ?? key
