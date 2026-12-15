@@ -33,6 +33,20 @@ mk_link() {
   " "$1" "$2"
 }
 
+# Lowest @deepseek-ai/schemastery with Schema#volatile() (matches the peerDependencies range).
+MIN_SCHEMASTERY=3.18.4
+# True when <root>/node_modules/@deepseek-ai/schemastery exists and is at least MIN_SCHEMASTERY.
+schemastery_ok() {
+  node -e "
+    const [root, min] = process.argv.slice(1);
+    let v;
+    try { v = require(root + '/node_modules/@deepseek-ai/schemastery/package.json').version } catch { process.exit(1) }
+    const parse = s => s.split('-')[0].split('.').map(Number);
+    const [a, b] = [parse(v), parse(min)];
+    for (let i = 0; i < 3; i++) if (a[i] !== b[i]) process.exit(a[i] > b[i] ? 0 : 1);
+  " "$1" "$MIN_SCHEMASTERY"
+}
+
 if [ "$HAVE_CHECKOUT" = 1 ]; then
   TSC="$CHECKOUT/node_modules/.bin/tsc"
   echo "=== Linking build dependencies (checkout: $CHECKOUT) ==="
@@ -57,20 +71,33 @@ else
   if [ -z "$NPM_ROOT" ] && command -v npm >/dev/null 2>&1; then
     NPM_ROOT="$(npm root -g 2>/dev/null)/@deepseek-ai/dsh"
   fi
+  # src/config.ts calls Schema#volatile(), which @deepseek-ai/schemastery added in 3.18.4 (the
+  # peer range). A stale global dsh (0.1.x ships 3.18.1) fails the build with "Property
+  # 'volatile' does not exist", so fall back to the newest DSH desktop install that has it.
+  if [ -z "${DSH_NPM_ROOT:-}" ] && ! schemastery_ok "$NPM_ROOT"; then
+    while IFS= read -r candidate; do
+      if schemastery_ok "$candidate"; then NPM_ROOT="$candidate"; break; fi
+    done < <(ls -1d "$HOME/Library/Application Support/DSH/data/versions"/*/ 2>/dev/null | sed 's:/$::' | sort -rV)
+  fi
   if [ ! -d "$NPM_ROOT/node_modules" ]; then
     echo "build: no source checkout and no npm-installed dsh at $NPM_ROOT" >&2
     echo "       set DSH_CHECKOUT to a source checkout, or install dsh globally (npm i -g @deepseek-ai/dsh)" >&2
     exit 1
   fi
+  if ! schemastery_ok "$NPM_ROOT"; then
+    echo "build: $NPM_ROOT has no @deepseek-ai/schemastery >= $MIN_SCHEMASTERY (needed for .volatile())" >&2
+    echo "       update dsh, or set DSH_NPM_ROOT to a dsh install with a newer schemastery" >&2
+    exit 1
+  fi
   echo "=== Linking official packages (npm root: $NPM_ROOT) ==="
   mkdir -p node_modules/@deepseek-ai node_modules/@types
+  # Relink every package: links left by an earlier build may point at another (older) install.
   for pkg in "$NPM_ROOT"/node_modules/@deepseek-ai/*; do
-    name="$(basename "$pkg")"
-    [ -e "node_modules/@deepseek-ai/$name" ] || mk_link "node_modules/@deepseek-ai/$name" "$pkg"
+    mk_link "node_modules/@deepseek-ai/$(basename "$pkg")" "$pkg"
   done
   mk_link node_modules/cordis "$NPM_ROOT/node_modules/@deepseek-ai/cordis"
   mk_link node_modules/@types/node "$NPM_ROOT/node_modules/@types/node"
-  [ -e node_modules/@standard-schema ] || mk_link node_modules/@standard-schema "$NPM_ROOT/node_modules/@standard-schema"
+  mk_link node_modules/@standard-schema "$NPM_ROOT/node_modules/@standard-schema"
   echo "=== Compiling src to lib (self-contained) ==="
   if [ -x node_modules/.bin/tsc ]; then
     node_modules/.bin/tsc -p tsconfig.json
